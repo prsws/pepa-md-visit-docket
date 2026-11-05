@@ -1,6 +1,10 @@
-"""Synthetic PDFs, made at test time. No real document is ever used."""
+"""Synthetic PDFs and a fake model server, made at test time. No real
+document is ever used and no test reaches the network."""
 import io
+import json
+import socket
 
+import httpx
 import pytest
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import letter
@@ -94,3 +98,61 @@ def make_empty_pdf(tmp_path):
             PdfWriter().write(handle)
         return target
     return make
+
+
+# ---------------------------------------------------------------------------
+# The fake model server. It answers like an OpenAI-compatible endpoint, but
+# inside the test process (httpx.MockTransport); nothing leaves the machine.
+
+CLASSIFY_LAB = {
+    "doc_type": "lab_result",
+    "patient_name": "PERSONA DE PRUEBA",
+    "service_date": None,
+    "source_name": "LABORATORIO CLINICO DE PRUEBA",
+}
+
+
+def local_resolver(host, port):
+    """A stand-in for socket.getaddrinfo that answers a private address."""
+    return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.10.5", port))]
+
+
+class FakeModel:
+    """replies: what each chat request gets, in order. A dict is sent as JSON
+    text; a str is sent as it is. When the list runs out, `default` is sent."""
+
+    def __init__(self, replies=(), default=CLASSIFY_LAB, models=("test-model",),
+                 down=False):
+        self.replies = list(replies)
+        self.default = default
+        self.models = list(models)
+        self.down = down
+        self.requests = []  # every request received, in order
+
+    @property
+    def chat_bodies(self):
+        return [json.loads(r.content) for r in self.requests
+                if r.url.path.endswith("/chat/completions")]
+
+    def handler(self, request):
+        self.requests.append(request)
+        if self.down:
+            raise httpx.ConnectError("connection refused", request=request)
+        if request.url.path.endswith("/models"):
+            return httpx.Response(
+                200, json={"data": [{"id": m} for m in self.models]})
+        reply = self.replies.pop(0) if self.replies else self.default
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        return httpx.Response(200, json={
+            "model": "fake-model-1",
+            "choices": [{"message": {"role": "assistant", "content": text}}],
+        })
+
+    def client(self):
+        return httpx.Client(transport=httpx.MockTransport(self.handler))
+
+
+@pytest.fixture
+def fake_model():
+    """fake_model(...) -> FakeModel; its .client() goes to the tool."""
+    return FakeModel
