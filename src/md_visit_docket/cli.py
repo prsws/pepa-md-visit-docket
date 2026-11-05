@@ -1,18 +1,21 @@
-"""Command line for md-visit-docket. M1: documents only, no model calls."""
+"""Command line for md-visit-docket. M2: classification; lab extraction is M3."""
 import argparse
 import datetime
+import os
+import socket
 import sys
 from pathlib import Path
 
 from md_visit_docket import __version__
+from md_visit_docket.classify import process
 from md_visit_docket.collect import InputError, collect_inputs
-from md_visit_docket.docket import (
-    STATUS_MODEL_NOT_CALLED,
-    STATUS_NO_TEXT_LAYER,
-    DocumentRow,
-    Footer,
-    render,
-    write_docket,
+from md_visit_docket.docket import Footer, render, write_docket
+from md_visit_docket.endpoint import (
+    EndpointNotLocal,
+    EndpointUnreachable,
+    ModelClient,
+    ModelNotServed,
+    check_local,
 )
 from md_visit_docket.pdftext import read_all
 
@@ -50,7 +53,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _check_usage(args) -> Path:
+def _check_usage(args, environ) -> tuple[Path, str, str]:
     output = Path(args.output)
     if output.suffix.lower() != ".md":
         raise UsageError(f"{output}: the docket must be a .md file")
@@ -63,42 +66,56 @@ def _check_usage(args) -> Path:
             ) from None
     if output.exists() and not args.force:
         raise UsageError(f"{output}: already exists; add --force to replace it")
-    return output
+    endpoint = (args.endpoint or environ.get("PEPA_DOCKET_ENDPOINT")
+                or DEFAULT_ENDPOINT)
+    model = args.model or environ.get("PEPA_DOCKET_MODEL")
+    if not model:
+        raise UsageError("no model name: use --model or set PEPA_DOCKET_MODEL")
+    return output, endpoint, model
 
 
-def _document_rows(docs) -> list[DocumentRow]:
-    rows = []
-    for doc in docs:
-        status = (STATUS_MODEL_NOT_CALLED if doc.has_text_layer
-                  else STATUS_NO_TEXT_LAYER)
-        rows.append(DocumentRow(name=doc.name, pages=doc.page_count,
-                                status=status, sha256=doc.sha256))
-    return rows
-
-
-def run(args, now: datetime.datetime) -> int:
-    output = _check_usage(args)
+def run(args, now, http, resolve, environ) -> int:
+    output, endpoint, model = _check_usage(args, environ)
+    check_local(endpoint, resolve)  # before any connection
     paths = collect_inputs(args.inputs)
     if any(p.resolve() == output.resolve() for p in paths):
         raise UsageError(f"{output}: the docket cannot be one of the inputs")
     docs = read_all(paths)
-    footer = Footer(tool_version=__version__, model="(not called)",
-                    prompts="(none)", generated_at=now.strftime("%Y-%m-%d %H:%M"))
-    write_docket(output, render(_document_rows(docs), footer, args.visit_date))
-    print(f"Docket written: {output} ({len(docs)} documents)")
+    client = ModelClient(endpoint, model, http)
+    if any(doc.has_text_layer for doc in docs):
+        client.check_model()
+    processed = [process(doc, client) for doc in docs]
+    rejected = [item for p in processed for item in p.rejected]
+    called = bool(client.prompt_ids)
+    footer = Footer(
+        tool_version=__version__,
+        model=(client.server_model or client.model) if called else "(not called)",
+        prompts=", ".join(client.prompt_ids) if called else "(none)",
+        generated_at=now.strftime("%Y-%m-%d %H:%M"),
+    )
+    text = render([p.row for p in processed], footer, args.visit_date, rejected)
+    write_docket(output, text)
+    print(f"Docket written: {output} ({len(docs)} documents, "
+          f"{len(rejected)} rejected)")
     return 0
 
 
-def main(argv=None, now: datetime.datetime | None = None) -> int:
+def main(argv=None, now=None, http=None, resolve=None, environ=None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        return run(args, now or datetime.datetime.now())
+        return run(args, now or datetime.datetime.now(), http,
+                   resolve or socket.getaddrinfo,
+                   os.environ if environ is None else environ)
     except InputError as e:
         print(f"md-visit-docket: {e}", file=sys.stderr)
         return 1
-    except UsageError as e:
+    except (UsageError, EndpointNotLocal, ModelNotServed) as e:
         print(f"md-visit-docket: {e}", file=sys.stderr)
         return 2
+    except EndpointUnreachable as e:
+        print(f"md-visit-docket: cannot reach the model: {e}; "
+              "no docket was written", file=sys.stderr)
+        return 3
 
 
 if __name__ == "__main__":

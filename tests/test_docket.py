@@ -4,6 +4,7 @@ from md_visit_docket.docket import (
     STATUS_NO_TEXT_LAYER,
     DocumentRow,
     Footer,
+    RejectedItem,
     cell,
     render,
     write_docket,
@@ -71,3 +72,17 @@ def test_write_leaves_no_temporary_file(tmp_path):
     write_docket(target, "hello\n")
     assert target.read_text() == "hello\n"
     assert [p.name for p in tmp_path.iterdir()] == ["docket.md"]
+
+
+def test_rejected_items_become_a_table():
+    items = [RejectedItem("01-labs.pdf", "1", 'Patient name "JOSE"',
+                          "not found on page 1"),
+             RejectedItem("02|x.pdf", "1", "Classification",
+                          "model output invalid")]
+    text = render(_rows(), FOOTER, rejected=items)
+    section = text[text.index("## Rejected"):text.index("\n---\n")]
+    assert "None." not in section
+    assert "| File | Page | What | Reason |" in section
+    assert ('| 01-labs.pdf | 1 | Patient name "JOSE" '
+            '| not found on page 1 |') in section
+    assert "| 02\\|x.pdf | 1 | Classification | model output invalid |" in section

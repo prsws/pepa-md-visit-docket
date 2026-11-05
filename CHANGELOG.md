@@ -2,6 +2,19 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## M2b — how this commit was made
+
+- The builder's first M2b commit (9dee18a) had damaged files: all ten M2b code files lost quote characters from their docstrings, and the tests could not load. The builder then lost its context, reset the branch to M2a and began the step again.
+- This commit was made by the reviewer, at José's word, from the reviewer's tested copy: the ten files are byte for byte the prototype, 91 tests pass. The M2b entry below is the builder's, unchanged.
+
+## M2b — classification in the command
+
+- `classify.py`: each document with a text layer gets one classification call with the text of page 1 only. The copied fields (patient name, service date, source) are kept only if found word for word on page 1; otherwise they show "(not printed)" and are listed under Rejected. Two bad replies mark the document "Not transcribed: model output invalid".
+- `extractors/`: the registry, with `StubExtractor` for "other" and "unknown" ("Not transcribed in v1: not a blood or urine lab result") and a placeholder `LabExtractor` that M3 replaces ("Not transcribed: lab extraction not built yet (M2)").
+- The docket's Rejected section is a table when anything was rejected. The footer names the model the server reports and the prompts sent.
+- The command: `--model` or `PEPA_DOCKET_MODEL` is required (exit 2); `--endpoint`, else `PEPA_DOCKET_ENDPOINT`, else the default. The endpoint guard runs before any connection (exit 2 when not local). The model is checked on `/models` before the first document (exit 2 when not served). Endpoint unreachable: exit 3 and no docket written. Only scanned documents: no model traffic at all.
+- 91 tests.
+
 ## M2a — the model endpoint and the word-for-word check
 
 - `endpoint.py`: the local-network guard (every address the endpoint's host resolves to must be loopback or private: 127/8, 10/8, 172.16/12, 192.168/16, ::1, fc00::/7; no override), and `ModelClient`: OpenAI-compatible, temperature 0, one retry when a reply does not fit, a `/models` check that the model is served. Unreachable endpoint or a 5xx answer raises `EndpointUnreachable` (exit code 3 from M2b on).

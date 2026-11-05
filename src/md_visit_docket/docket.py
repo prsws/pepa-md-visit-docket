@@ -8,7 +8,7 @@ NOT_PRINTED = "(not printed)"
 
 STATUS_TRANSCRIBED = "Transcribed"
 STATUS_NO_TEXT_LAYER = "Not transcribed: no text layer (scanned)"
-STATUS_MODEL_NOT_CALLED = "Not transcribed: model not called (M1)"
+STATUS_MODEL_OUTPUT_INVALID = "Not transcribed: model output invalid"
 
 
 @dataclass
@@ -20,6 +20,14 @@ class DocumentRow:
     patient: str = NOT_PRINTED
     service_date: str = NOT_PRINTED
     source: str = NOT_PRINTED
+
+
+@dataclass
+class RejectedItem:
+    file: str
+    page: str
+    what: str
+    reason: str
 
 
 @dataclass
@@ -37,7 +45,8 @@ def cell(text) -> str:
 
 
 def render(documents: list[DocumentRow], footer: Footer,
-           visit_date: str | None = None) -> str:
+           visit_date: str | None = None,
+           rejected: list[RejectedItem] = ()) -> str:
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -57,10 +66,15 @@ def render(documents: list[DocumentRow], footer: Footer,
             f"| {cell(doc.service_date)} | {cell(doc.source)} "
             f"| {doc.pages} | {cell(doc.status)} |"
         )
+    lines += ["", "## Rejected"]
+    if rejected:
+        lines += ["| File | Page | What | Reason |", "|---|---|---|---|"]
+        for item in rejected:
+            lines.append(f"| {cell(item.file)} | {cell(item.page)} "
+                         f"| {cell(item.what)} | {cell(item.reason)} |")
+    else:
+        lines.append("None.")
     lines += [
-        "",
-        "## Rejected",
-        "None.",
         "",
         "---",
         f"Tool v{footer.tool_version} · Model: {footer.model} "
