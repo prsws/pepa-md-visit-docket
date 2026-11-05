@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Editors
+.idea/
+.vscode/
+.DS_Store
+
+# Never commit health documents or dockets made from them
+*.pdf
+*.PDF
+out/
+dockets/
