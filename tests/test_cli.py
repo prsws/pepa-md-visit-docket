@@ -68,7 +68,7 @@ def test_writes_a_docket_of_the_folder(make_pdf, fake_model, tmp_path, capsys):
     assert "## Results \u2014 2-scan.pdf" not in text
     assert "| Glucosa | 104 | mg/dL | 70-99 | H | 1 |" in text
     assert ("Tool v0.1.0 \u00b7 Model: fake-model-1 \u00b7 Prompts: "
-            "classify-v1, lab-page-v1 \u00b7 Generated 2026-11-05 11:40 "
+            "classify-v2, lab-page-v2 \u00b7 Generated 2026-11-05 11:40 "
             "(local time)") in text
     assert "## Rejected\nNone." in text
     assert len(fake.chat_bodies) == 2

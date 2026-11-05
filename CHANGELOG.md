@@ -2,6 +2,14 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## M5 — first real lab pages (written by the reviewer)
+
+- First run on real lab pages (5 Nov 2026): every row was rejected, with all four models tried. The lab joins test name, unit and value with dot leaders (`WHITE BLOOD COUNT......X10-3/C.MM..`), so a name or unit followed by dots was never a whole word. The models were not at fault.
+- `verify.normalize`: a run of two or more full stops is treated as spacing, on both sides. A single full stop is never touched, so `5.8` still does not match `5,8` or `58`.
+- `prompts.py`: `lab-page-v2` says a bar or bracket graphic such as `[ * ]` is not a flag, and to copy test names without the dots. `classify-v2` says the patient is the person tested, never the ordering physician and never an address (two models had put the physician's name in the Patient column; the word-for-word check cannot catch that, because the name is printed on the page).
+- A row where the lab printed the name run straight into the unit, with no space or dot between them, still fails the check and goes to Rejected. That is intended.
+- Spec v0.3 records these changes. 119 tests.
+
 ## M3 and M4 — lab extraction, README, live test (written by the reviewer)
 
 - Written and committed by the reviewer at José's word ("I need the code so you finish it"), after two builder sessions that did not finish cleanly. Tested on the reviewer's copy before it was placed here.

@@ -1,9 +1,11 @@
 """The word-for-word check (spec section 7).
 
 Both sides are normalized the same way: Unicode NFC, runs of whitespace
-collapsed to one space, and dash variants treated as one character. Nothing
-else is normalized: case, decimal separators, < and >, and spelling must
-match exactly.
+collapsed to one space, dash variants treated as one character, and dot
+leaders (a run of two or more full stops, as in "GLUCOSE.......") treated as
+spacing. Nothing else is normalized: case, decimal separators, < and >, and
+spelling must match exactly. A single full stop is never touched, so "5.8"
+stays "5.8".
 """
 import re
 import unicodedata
@@ -12,11 +14,14 @@ import unicodedata
 # minus sign
 _DASHES = re.compile("[-\u2010\u2011\u2012\u2013\u2014\u2212]")
 _SPACES = re.compile(r"\s+")
+# a dot leader: two or more full stops in a row
+_LEADERS = re.compile(r"\.{2,}")
 
 
 def normalize(text: str) -> str:
     text = unicodedata.normalize("NFC", text)
     text = _DASHES.sub("-", text)
+    text = _LEADERS.sub(" ", text)
     return _SPACES.sub(" ", text).strip()
 
 

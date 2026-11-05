@@ -232,3 +232,58 @@ def test_only_transcribed_documents_get_results(make_pdf, tmp_path):
 def test_page_text_sent_is_compacted_but_not_changed():
     page = "\n\n   Glucosa      104   mg/dL      \n\n\n\n\n   Creatinina   0.9   \n\n"
     assert compact(page) == "   Glucosa      104   mg/dL\n\n   Creatinina   0.9"
+
+
+# --- dot leaders (a real lab joins name, unit and value with dots) ----------
+
+LEADER_PAGE = (
+    "   WHITE BLOOD COUNT...........X10-3/C.MM.. 7.20 [* ]      4.80   10.80\n"
+    "   NEUTROPHILS.................%........... 58.20 [ *]    37.00   80.00\n"
+    "   NEUTROPHILS ................x 10^3...... 3.70 [ * ]     2.00    6.90\n"
+    "   COLOR...................................AMBER         YELLOW\n"
+    "   BILIRUBIN ..................MG/DL.......TRACE         NEGATIVE\n"
+    "   HIGH DENSITY LIPOPROTEIN CHOMG/DL....... 61.00 [* ]    40.00   85.00\n"
+    "   ESTIMATED AVERAGE GLUCOSE..eAg...mg/dL.. 101.50 [ *]   70.00  126.00\n"
+)
+
+
+def test_dot_leaders_are_spacing():
+    assert check_row(row("WHITE BLOOD COUNT", "7.20", "X10-3/C.MM",
+                         "4.80   10.80"), LEADER_PAGE) is None
+    assert check_row(row("NEUTROPHILS", "58.20", "%", "37.00   80.00"),
+                     LEADER_PAGE) is None
+    assert check_row(row("NEUTROPHILS", "3.70", "x 10^3"), LEADER_PAGE) is None
+    assert check_row(row("COLOR", "AMBER"), LEADER_PAGE) is None
+    assert check_row(row("BILIRUBIN", "TRACE", "MG/DL"), LEADER_PAGE) is None
+    assert check_row(row("ESTIMATED AVERAGE GLUCOSE", "101.50", "mg/dL"),
+                     LEADER_PAGE) is None
+
+
+def test_the_row_must_still_be_on_its_own_line():
+    assert check_row(row("NEUTROPHILS", "58.20", "x 10^3"), LEADER_PAGE) == (
+        'unit "x 10^3" not on the same line as "NEUTROPHILS"')
+    assert check_row(row("NEUTROPHILS", "7.20"), LEADER_PAGE) is not None
+
+
+def test_a_single_dot_is_never_spacing():
+    assert check_row(row("WHITE BLOOD COUNT", "7 20"), LEADER_PAGE) is not None
+    assert check_row(row("WHITE BLOOD COUNT", "720"), LEADER_PAGE) is not None
+
+
+def test_a_name_run_into_its_unit_is_still_rejected():
+    # the lab printed CHO and MG/DL with no space or dot between them
+    reason = check_row(row("HIGH DENSITY LIPOPROTEIN CHO", "61.00"), LEADER_PAGE)
+    assert reason == ('test name "HIGH DENSITY LIPOPROTEIN CHO" not found on '
+                      'the page')
+
+
+def test_bar_graphic_given_as_a_flag_is_rejected():
+    assert check_row(row("NEUTROPHILS", "58.20", flag="[*]"), LEADER_PAGE) == (
+        'flag "[*]" not on the same line as "NEUTROPHILS"')
+
+
+def test_prompts_name_the_known_traps():
+    from md_visit_docket.prompts import CLASSIFY_PROMPT, LAB_PAGE_PROMPT
+    assert "doctor or physician who ordered" in CLASSIFY_PROMPT
+    assert "[ * ] is not a flag" in LAB_PAGE_PROMPT
+    assert "without those dots" in LAB_PAGE_PROMPT
