@@ -112,19 +112,36 @@ CLASSIFY_LAB = {
 }
 
 
+# What the fake model answers for a lab page: exactly the rows lab_page()
+# draws, as printed.
+LAB_PAGE_ROWS = {"rows": [
+    {"test_name": "Glucosa", "value": "104", "unit": "mg/dL",
+     "reference_range": "70-99", "flag": "H"},
+    {"test_name": "Creatinina", "value": "0.9", "unit": "mg/dL",
+     "reference_range": "0.7-1.3", "flag": None},
+    {"test_name": "Hemoglobina A1c", "value": "5.8", "unit": "%",
+     "reference_range": "< 5.7", "flag": "Alto"},
+]}
+NO_ROWS = {"rows": []}
+
+
 def local_resolver(host, port):
     """A stand-in for socket.getaddrinfo that answers a private address."""
     return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("192.168.10.5", port))]
 
 
 class FakeModel:
-    """replies: what each chat request gets, in order. A dict is sent as JSON
-    text; a str is sent as it is. When the list runs out, `default` is sent."""
+    """replies: what each classification request gets, in order; lab_replies:
+    what each lab-page request gets, in order. A dict is sent as JSON text; a
+    str is sent as it is. When a list runs out, its default is sent. The two
+    kinds of request are told apart by their prompt."""
 
-    def __init__(self, replies=(), default=CLASSIFY_LAB, models=("test-model",),
-                 down=False):
+    def __init__(self, replies=(), default=CLASSIFY_LAB, lab_replies=(),
+                 lab_default=LAB_PAGE_ROWS, models=("test-model",), down=False):
         self.replies = list(replies)
         self.default = default
+        self.lab_replies = list(lab_replies)
+        self.lab_default = lab_default
         self.models = list(models)
         self.down = down
         self.requests = []  # every request received, in order
@@ -134,6 +151,12 @@ class FakeModel:
         return [json.loads(r.content) for r in self.requests
                 if r.url.path.endswith("/chat/completions")]
 
+    @property
+    def lab_bodies(self):
+        return [b for b in self.chat_bodies
+                if b["messages"][0]["content"].startswith(
+                    "You are copying lab results")]
+
     def handler(self, request):
         self.requests.append(request)
         if self.down:
@@ -141,7 +164,12 @@ class FakeModel:
         if request.url.path.endswith("/models"):
             return httpx.Response(
                 200, json={"data": [{"id": m} for m in self.models]})
-        reply = self.replies.pop(0) if self.replies else self.default
+        system = json.loads(request.content)["messages"][0]["content"]
+        if system.startswith("You are copying lab results"):
+            queue, default = self.lab_replies, self.lab_default
+        else:
+            queue, default = self.replies, self.default
+        reply = queue.pop(0) if queue else default
         text = reply if isinstance(reply, str) else json.dumps(reply)
         return httpx.Response(200, json={
             "model": "fake-model-1",

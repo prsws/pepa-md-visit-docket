@@ -3,6 +3,20 @@
 A prompt's text never changes under the same id. A new wording gets a new id.
 """
 
+import re
+
+_BLANK_RUNS = re.compile(r"\n{3,}")
+
+
+def compact(page_text: str) -> str:
+    """The page text as sent to the model: trailing spaces cut from each line
+    and long runs of blank lines shortened. Words, spacing between columns and
+    line order are untouched. The word-for-word check always uses the page
+    text itself, not this."""
+    lines = [line.rstrip() for line in page_text.splitlines()]
+    return _BLANK_RUNS.sub("\n\n", "\n".join(lines)).strip("\n")
+
+
 CLASSIFY_ID = "classify-v1"
 
 CLASSIFY_PROMPT = """\
@@ -15,4 +29,18 @@ Reply with one JSON object only, with exactly these keys:
 
 def classify_message(page_count: int, first_page_text: str) -> str:
     return (f"The document has {page_count} page(s).\n"
-            f"Text of page 1:\n\n{first_page_text}")
+            f"Text of page 1:\n\n{compact(first_page_text)}")
+
+
+LAB_PAGE_ID = "lab-page-v1"
+
+LAB_PAGE_PROMPT = """\
+You are copying lab results from one page of a report. Do not interpret anything.
+For each test result on this page, copy exactly as printed: the test name, the result value, the unit, the reference range, and the flag. Use null for anything not printed on that row. Copy a flag only if the lab printed it on the row; never decide one yourself.
+Do not translate, convert units, reformat numbers, or add tests that are not on the page. If the page has no test results, return an empty list.
+Reply with one JSON object only, with exactly this shape, every value a string or null:
+{"rows": [{"test_name": string, "value": string, "unit": string or null, "reference_range": string or null, "flag": string or null}]}"""
+
+
+def lab_page_message(page_number: int, page_text: str) -> str:
+    return f"Text of page {page_number}:\n\n{compact(page_text)}"

@@ -1,0 +1,298 @@
+# pepa-md-visit-docket — Build Spec v0.2
+
+**Date:** 5 Nov 2026 (v0.2: brought in line with the code as built; see section 16)
+**Repo:** `prsws/pepa-md-visit-docket` (new; replaces the unbuilt `pepa-md-visit-packet`)
+**Runs on:** José's MacBook Pro (MBP), macOS
+**Model:** local only, on the Mac Studio, through llama-swap (OpenAI-compatible endpoint)
+**Built by:** OpenCode for M0, M1 and M2a, Claude reviewing each; Claude for M2b, M3 and M4 (see section 16)
+**Scope:** v1 transcribes plain blood and urine lab results only. Everything else is a stub.
+
+---
+
+## 1. Purpose
+
+Read the PDFs José downloaded from patient portals for a doctor visit and write one Markdown file, the **docket**: a list of the documents plus a word-for-word transcription of their lab results, each value cited to its file and page.
+
+The PDFs stay the originals. The docket is their index and transcript. Printing the PDFs is not this tool's job.
+
+## 2. Ground rules
+
+1. **Not interpreted.** The docket copies what is printed. It never judges a value, compares results, explains, summarizes in its own words, translates, or converts units. A flag (H, L, Alto, Bajo, *) appears only if the lab printed it on that line.
+2. **Originals are never touched.** Inputs are opened read-only.
+3. **Local model only.** The only network traffic is to the configured model endpoint, and that endpoint must resolve to a private or loopback address (section 6). No telemetry, no update checks.
+4. **Every value is checked against the page.** A value the model returns that does not appear on the page's own text is dropped and listed under "Rejected", never corrected or kept silently (section 7).
+5. **"Nothing" is a valid answer.** The model may return no rows; the tool never forces it to fill a field.
+6. **No real documents in the repo.** These are protected health information (PHI). Tests generate synthetic PDFs at test time. `.gitignore` excludes `*.pdf` and `*.md` outputs under any `out/` or `dockets/` folder.
+7. **Headings in English, content as printed.** Spanish test names, units and dates stay exactly as the lab printed them.
+8. **No links to Claude sessions or chats** anywhere in the repo (commits, README, code comments).
+9. **English** for code, comments, messages and docs.
+
+## 3. Technology
+
+- Python 3.11 or newer. MIT license.
+- Runtime dependencies, each pinned to an exact version in `pyproject.toml`:
+  - `pdfplumber` (MIT) — page text with layout preserved, so each table row stays on one line.
+  - `pypdf` (BSD) — opening, encryption check, page count.
+  - `pydantic` (MIT) — validating the model's output against a fixed structure.
+  - `httpx` (BSD) — calling the model endpoint.
+- Dev dependencies: `pytest`, `reportlab` (BSD) for generating synthetic test PDFs.
+- Command name: `md-visit-docket`; Python package `md_visit_docket`.
+
+## 4. Command-line interface
+
+```
+md-visit-docket INPUT [INPUT ...] -o OUTPUT.md [--visit-date YYYY-MM-DD]
+                [--endpoint URL] [--model NAME] [--force]
+```
+
+| Argument | Meaning |
+|---|---|
+| `INPUT` | One or more PDF files and/or folders. Required. |
+| `-o`, `--output` | Path of the docket to write. Required. Must end in `.md`. |
+| `--visit-date` | Date shown in the docket title. Optional; without it the title is "Visit docket". |
+| `--endpoint` | Model endpoint base URL. Default from env `PEPA_DOCKET_ENDPOINT`, else `http://192.168.10.5:7999/v1`. |
+| `--model` | Model name as llama-swap knows it. Default from env `PEPA_DOCKET_MODEL`; required if neither is set. |
+| `--force` | Allow overwriting an existing docket. |
+| `--version`, `-h` | Version and help. |
+
+Input list rules (carried over from the packet spec):
+- Files are used in the order given; a folder expands in place to the `.pdf` files directly inside it (any case), not recursive, hidden files skipped, sorted by filename in natural order, case-insensitive (`2-x` before `10-x`).
+- A file listed twice, an empty list, or an output path equal to an input is an error.
+
+## 5. Pipeline
+
+For each input PDF, in order:
+
+1. **Open and check.** Must open with `pypdf`. If encrypted, try an empty password (owner-password-only portal PDFs open this way); if it still won't open → input error `password-protected`. Zero pages → input error.
+2. **Fingerprint.** SHA-256 of the file's bytes.
+3. **Text per page** with `pdfplumber` (`extract_text(layout=True)`), kept page by page.
+   The text sent to the model is compacted: trailing spaces cut from each line and runs of blank lines shortened. Words, column spacing and line order are untouched, and every check uses the page text itself.
+4. **Text-layer check.** If the whole document has fewer than 40 non-whitespace characters of text → status `not transcribed: no text layer (scanned)`. No model call.
+5. **Classify** (one model call, first page's text plus page count). The model answers one of `lab_result`, `other`, `unknown`, and copies, if printed: patient name, service/collection date, lab or facility name. Each copied field goes through the word-for-word check (section 7); a field that fails becomes `(not printed)` and is listed under Rejected.
+6. **Route by type** through an extractor registry:
+   - `lab_result` → **LabExtractor** (v1, below).
+   - `other`, `unknown` → **StubExtractor**: status `not transcribed in v1: not a blood or urine lab result`. No further model calls.
+   Future extractors (imaging reports, visit notes) register here without touching the rest.
+7. **LabExtractor:** one model call **per page**, sending only that page's text. A page with no text is not sent. The model returns rows (section 8). Each row goes through the word-for-word check; passing rows are kept with their page number, failing rows go to Rejected.
+
+If a model call returns output that fails Pydantic validation, retry once. If it fails again: for classification, the document gets status `not transcribed: model output invalid`; for a lab page, that page is listed under Rejected ("Page", "model output invalid") and the other pages are kept. A lab document whose every page failed gets status `not transcribed: model output invalid`. Every such case is listed under Rejected.
+
+Before the first document that needs the model, the tool asks the endpoint's `/models` list whether the model is served; if not, exit code 2 and no docket. If the endpoint cannot be reached at all (or answers with a server error), stop: exit code 3, no docket written. A docket where everything says "not transcribed" because the Mac Studio was asleep would mislead.
+
+Model call settings: temperature 0. No JSON-schema response format is requested: each prompt names the keys of the one JSON object it wants. From the reply, a `<think>...</think>` block is dropped, the text from the first `{` to the last `}` is parsed, and the result is validated with Pydantic. Extra keys are ignored.
+
+## 6. Endpoint guard
+
+Before any model call, resolve the endpoint's host. Every resolved address must be loopback or private (127/8, 10/8, 172.16/12, 192.168/16, `::1`, `fc00::/7`). Otherwise exit code 2: `endpoint is not on the local network`. A host name that does not resolve is exit code 3. There is no option to override this in v1.
+
+## 7. Word-for-word check
+
+Compare against the text of the page the value is cited to, after normalizing both sides the same way:
+- Unicode NFC.
+- Runs of whitespace collapsed to one space.
+- Dash variants (hyphen, en dash, em dash, minus sign) treated as the same character.
+
+Nothing else is normalized: case, decimal separators, `<` and `>`, and spelling must match.
+
+Rules for a lab row:
+- `test_name` and `value` must both appear **on the same line** of the page text, each as whole words (nothing but whitespace or the line's ends on either side, so `1` is not found in `104`).
+- `unit`, `reference_range` and `flag`, when given, must each appear as whole words on that same line. A field that is empty or only whitespace counts as not given.
+- If any of these fails, the whole row goes to Rejected with the reason (for example, `value "104" not on the same line as "Glucosa"`).
+
+The docket shows the model's strings, which by then are proven to be present on the page.
+
+## 8. Model output structures
+
+```python
+class Classification(BaseModel):
+    doc_type: Literal["lab_result", "other", "unknown"]
+    patient_name: str | None
+    service_date: str | None      # as printed, not reformatted
+    source_name: str | None       # lab or facility, as printed
+
+class LabRow(BaseModel):
+    test_name: str
+    value: str                    # string, as printed ("5.8", "<0.5", "Negativo")
+    unit: str | None
+    reference_range: str | None
+    flag: str | None              # only if printed on the row
+
+class LabPage(BaseModel):
+    rows: list[LabRow]            # may be empty
+```
+
+Page numbers are added by the tool, not asked of the model.
+
+## 9. Prompts (v1, versioned)
+
+Each prompt has an id (`classify-v1`, `lab-page-v1`) recorded in the docket footer. Text, in English:
+
+**classify-v1**
+> You are copying information from a medical document. Do not interpret anything.
+> Decide whether this document is a blood or urine laboratory result report. Answer `lab_result` only if it is a table of test results from a clinical lab. Answer `other` for anything else (imaging, visit notes, referrals, bills). Answer `unknown` if you cannot tell.
+> Copy the patient name, the service or collection date, and the lab or facility name exactly as printed. If one is not printed, use null. Do not reformat dates.
+> Reply with one JSON object only.
+
+**lab-page-v1**
+> You are copying lab results from one page of a report. Do not interpret anything.
+> For each test result on this page, copy exactly as printed: the test name, the result value, the unit, the reference range, and the flag. Use null for anything not printed on that row. Copy a flag only if the lab printed it on the row; never decide one yourself.
+> Do not translate, convert units, reformat numbers, or add tests that are not on the page. If the page has no test results, return an empty list.
+> Reply with one JSON object only.
+
+## 10. Docket format
+
+```markdown
+# Visit docket — 2026-11-12
+
+> Machine-transcribed from the documents listed below. Not interpreted.
+> Check every value against the original before relying on it.
+
+## Documents
+| # | File | Patient (as printed) | Service date (as printed) | Source (as printed) | Pages | Status |
+|---|------|----------------------|---------------------------|---------------------|-------|--------|
+| 1 | 01-labs.pdf | JOSE REYES | 10/22/2026 | Laboratorio Clínico Plaza Caparra | 3 | Transcribed |
+| 2 | 02-xray-knee.pdf | José Reyes | 2026-10-15 | (not printed) | 1 | Not transcribed in v1: not a blood or urine lab result |
+| 3 | 03-referral.pdf | (not printed) | (not printed) | (not printed) | 1 | Not transcribed: no text layer (scanned) |
+
+## Results — 01-labs.pdf
+| Test (as printed) | Value | Unit | Reference range | Lab flag | Page |
+|---|---|---|---|---|---|
+| Glucosa | 104 | mg/dL | 70-99 | H | 1 |
+| Creatinina | 0.9 | mg/dL | 0.7-1.3 | (none printed) | 1 |
+
+## Rejected
+| File | Page | What | Reason |
+|---|---|---|---|
+| 01-labs.pdf | 2 | Row "Hemoglobina A1c" | value "5.8" not on the same line as "Hemoglobina A1c" |
+
+---
+Tool v0.1.0 · Model: (name reported by the server) · Prompts: classify-v1, lab-page-v1 · Generated 2026-11-05 09:40 (local time)
+
+| File | SHA-256 |
+|---|---|
+| 01-labs.pdf | (full hash) |
+| 02-xray-knee.pdf | (full hash) |
+| 03-referral.pdf | (full hash) |
+```
+
+Rules:
+- Every cell is spelled out. Empty values print as `(not printed)` or `(none printed)`, never blank or a dash.
+- A "Results" section appears only for documents with status Transcribed; if transcribed with zero rows, the section says "No test results found."
+- If nothing was rejected, the Rejected section says "None."
+- Pipe characters inside printed text are escaped so tables don't break.
+- The docket is written to a temporary file in the output folder, then renamed into place.
+
+## 11. Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Docket written (even if some documents were not transcribed or rows were rejected) |
+| 1 | Input problem: missing, unreadable, not a PDF, password-protected, zero pages, duplicate, empty list. No docket written. |
+| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, output equals an input, endpoint not on the local network, no model name. No docket written. |
+| 3 | Model endpoint unreachable. No docket written. |
+
+Errors go to standard error, name the file, and say what is wrong in plain words.
+
+## 12. Repository layout
+
+```
+pepa-md-visit-docket/
+  pyproject.toml
+  README.md
+  LICENSE                 (MIT)
+  .gitignore
+  CHANGELOG.md            (append-only)
+  QUESTIONS.md            (append-only)
+  src/md_visit_docket/
+    __init__.py           (version)
+    cli.py                (arguments, exit codes)
+    classify.py           (one document through the pipeline)
+    collect.py            (input list, natural sort)
+    pdftext.py            (open, encryption, fingerprint, page text, text-layer check)
+    endpoint.py           (endpoint guard, HTTP client, retry-once)
+    prompts.py            (prompt texts and ids)
+    schemas.py            (Pydantic structures)
+    extractors/
+      __init__.py         (registry)
+      base.py             (ExtractResult)
+      lab.py              (LabExtractor)
+      stub.py             (StubExtractor)
+    verify.py             (word-for-word check)
+    docket.py             (Markdown writer)
+  tests/
+    conftest.py           (synthetic PDF builders, fake model client)
+    test_collect.py
+    test_pdftext.py
+    test_endpoint.py
+    test_verify.py
+    test_classify.py
+    test_lab.py
+    test_docket.py
+    test_cli.py
+    test_live.py          (marked "live"; skipped unless run on purpose against the Mac Studio)
+```
+
+## 13. Milestones
+
+The builder stops after each one and reports. Claude checks the claims in the code before the next is released. (As built: M2 was done in two halves, M2a and M2b; see section 16.)
+
+- **M0 — Scaffold.** Layout, pinned dependencies, `md-visit-docket --help` and `--version`, `.gitignore`, LICENSE, README stub, `pytest` runs.
+- **M1 — Documents without the model.** Input list, PDF checks, fingerprints, page text, text-layer check. Docket with the Documents table (every lab-looking document marked "Not transcribed: model not called (M1)"), footer, Rejected "None.", temp-file write, `--force`, exit codes 0–2.
+- **M2 — Endpoint and classification.** Endpoint guard, HTTP client, retry-once, exit code 3, classification with copied fields checked word for word, extractor registry with StubExtractor. Tests use a fake model client.
+- **M3 — Lab extraction.** LabExtractor per page, word-for-word check on rows, Results and Rejected sections, Markdown escaping. Tests use a fake model client that also returns invented values to prove they are rejected.
+- **M4 — Finish.** README complete, all acceptance tests pass, live test against the Mac Studio with synthetic PDFs, then José's own run on real downloads (outside the repo).
+
+## 14. Acceptance tests
+
+All with synthetic PDFs generated at test time; the model is a fake client except in `test_live.py`.
+
+1. Folder input: documents appear in natural filename order.
+2. Inputs are byte-identical before and after a run.
+3. A PDF with no text layer: status "no text layer (scanned)", and the fake model client records zero calls for it.
+4. A document classified `other`: stub status, and no lab-extraction call is made for it.
+5. A lab page whose rows all match: every row appears with the correct page number.
+6. The fake model returns a value not on the page: the row is in Rejected, not in Results.
+7. The fake model returns a real value but on a different line from the test name: the row is rejected.
+8. The fake model returns a flag the page does not print on that row: the row is rejected.
+9. Spanish test names and a value like `<0.5` pass through unchanged.
+10. A range printed with an en dash, returned with a hyphen: accepted (dash normalization).
+11. A value printed `5,8` returned as `5.8`: rejected (decimal separators are not normalized).
+12. Invalid JSON twice from the fake model: that page is "model output invalid" and listed under Rejected; the run still exits 0.
+13. Endpoint unreachable: exit 3, no docket file.
+14. Endpoint `https://api.example.com/v1`: exit 2 before any connection attempt.
+15. Output exists without `--force`: exit 2, file unchanged. With `--force`: replaced.
+16. A printed value containing `|`: the table renders correctly.
+17. A patient name copied by the model that is not on the page: shown as "(not printed)" and listed under Rejected.
+18. The footer lists the tool version, model name, prompt ids and a full SHA-256 for every input.
+
+## 15. Out of scope for v1
+
+- Imaging, pathology, visit notes, referrals (stubs exist; extractors come later)
+- OCR (reading scanned PDFs)
+- Pulling documents from PaperlessMD
+- Rendering the docket to PDF
+- Comparing with earlier results, trends, or any judgement of values
+- Translation or unit conversion
+- Sending the docket anywhere
+
+## 16. As built (5 Nov 2026)
+
+The code was built in these commits, on the OpenCode machine (`~/pepa-md-visit-docket`):
+
+| Commit | Step | Made by |
+|---|---|---|
+| `f2e3b01` | M0: scaffold | OpenCode, from the reviewer's tested text; reviewed |
+| `96b2df4` | M1: documents without the model | OpenCode, from the reviewer's tested text; reviewed |
+| `d42e884` | M2a: the model endpoint and the word-for-word check | OpenCode, from the reviewer's tested text; reviewed |
+| `0786a19` | M2b: classification in the command | Claude. OpenCode's own M2b commit had damaged files and was reset away by OpenCode after it lost its context |
+| the commit after `0786a19` | M3 and M4: lab extraction, README, live test, and this spec | Claude, at José's word |
+
+What differs from v0.1, all now written into the sections above:
+
+- Section 5: the `/models` check before the first document (exit 2 when the model is not served); page text compacted before it is sent; empty pages not sent; a failed lab page is listed and the other pages kept; no JSON-schema response format, a `<think>` block dropped before parsing.
+- Section 6: 127/8 in full; a host name that does not resolve is exit 3.
+- Section 7: whole-word matching on the line; a blank field counts as not given.
+- Section 12: `classify.py` and `extractors/base.py` added; tests named `test_verify.py`, `test_endpoint.py`, `test_classify.py`, `test_lab.py`.
+- Section 13: M2 split into M2a and M2b.
+
+Result: 113 tests pass with the fake model; the live test against `qwen3.8-27b-4bit` on the Mac Studio transcribed the synthetic lab page completely, with nothing rejected, in about 13 seconds.

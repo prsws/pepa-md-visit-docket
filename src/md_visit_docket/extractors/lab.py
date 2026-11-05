@@ -1,9 +1,52 @@
-"""LabExtractor. M2 placeholder: lab extraction is built in M3. No model call."""
-from md_visit_docket.extractors.base import ExtractResult
+"""LabExtractor: blood and urine lab results, one model call per page
+(spec section 5, step 7). Every row is checked against its own page before
+it is kept (spec section 7)."""
+from dataclasses import dataclass
 
-STATUS_LAB_PENDING = "Not transcribed: lab extraction not built yet (M2)"
+from md_visit_docket.docket import (
+    STATUS_MODEL_OUTPUT_INVALID,
+    STATUS_TRANSCRIBED,
+    RejectedItem,
+)
+from md_visit_docket.endpoint import ModelOutputInvalid
+from md_visit_docket.extractors.base import ExtractResult
+from md_visit_docket.prompts import LAB_PAGE_ID, LAB_PAGE_PROMPT, lab_page_message
+from md_visit_docket.schemas import LabPage
+from md_visit_docket.verify import check_row
+
+
+@dataclass
+class ResultRow:
+    page: int
+    test_name: str
+    value: str
+    unit: str | None
+    reference_range: str | None
+    flag: str | None
 
 
 class LabExtractor:
     def extract(self, doc, client) -> ExtractResult:
-        return ExtractResult(status=STATUS_LAB_PENDING)
+        rows, rejected, pages_read = [], [], 0
+        for number, text in enumerate(doc.pages, start=1):
+            if not text.strip():
+                continue  # an empty page: nothing to ask about
+            try:
+                reply = client.ask(LAB_PAGE_ID, LAB_PAGE_PROMPT,
+                                   lab_page_message(number, text), LabPage)
+            except ModelOutputInvalid:
+                rejected.append(RejectedItem(doc.name, str(number), "Page",
+                                             "model output invalid"))
+                continue
+            pages_read += 1
+            for row in reply.rows:
+                reason = check_row(row, text)
+                if reason is None:
+                    rows.append(ResultRow(number, row.test_name, row.value,
+                                          row.unit, row.reference_range,
+                                          row.flag))
+                else:
+                    rejected.append(RejectedItem(
+                        doc.name, str(number), f'Row "{row.test_name}"', reason))
+        status = STATUS_TRANSCRIBED if pages_read else STATUS_MODEL_OUTPUT_INVALID
+        return ExtractResult(status=status, rows=rows, rejected=rejected)

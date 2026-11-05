@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NOT_PRINTED = "(not printed)"
+NONE_PRINTED = "(none printed)"
 
 STATUS_TRANSCRIBED = "Transcribed"
 STATUS_NO_TEXT_LAYER = "Not transcribed: no text layer (scanned)"
@@ -44,9 +45,35 @@ def cell(text) -> str:
     return text.replace("\\", "\\\\").replace("|", "\\|") or NOT_PRINTED
 
 
+def _or(value, empty: str) -> str:
+    """A field the lab did not print, spelled out."""
+    if value is None or not str(value).strip():
+        return empty
+    return value
+
+
+def _results_section(name: str, rows) -> list[str]:
+    lines = ["", f"## Results \u2014 {cell(name)}"]
+    if not rows:
+        return lines + ["No test results found."]
+    lines += ["| Test (as printed) | Value | Unit | Reference range "
+              "| Lab flag | Page |",
+              "|---|---|---|---|---|---|"]
+    for row in rows:
+        lines.append(
+            f"| {cell(row.test_name)} | {cell(row.value)} "
+            f"| {cell(_or(row.unit, NOT_PRINTED))} "
+            f"| {cell(_or(row.reference_range, NOT_PRINTED))} "
+            f"| {cell(_or(row.flag, NONE_PRINTED))} | {row.page} |")
+    return lines
+
+
 def render(documents: list[DocumentRow], footer: Footer,
            visit_date: str | None = None,
-           rejected: list[RejectedItem] = ()) -> str:
+           rejected: list[RejectedItem] = (),
+           results: list = ()) -> str:
+    """results: (file name, rows) for each document with status
+    Transcribed, in document order."""
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -66,6 +93,8 @@ def render(documents: list[DocumentRow], footer: Footer,
             f"| {cell(doc.service_date)} | {cell(doc.source)} "
             f"| {doc.pages} | {cell(doc.status)} |"
         )
+    for name, rows in results:
+        lines += _results_section(name, rows)
     lines += ["", "## Rejected"]
     if rejected:
         lines += ["| File | Page | What | Reason |", "|---|---|---|---|"]

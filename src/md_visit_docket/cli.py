@@ -1,4 +1,4 @@
-"""Command line for md-visit-docket. M2: classification; lab extraction is M3."""
+"""Command line for md-visit-docket (spec section 4)."""
 import argparse
 import datetime
 import os
@@ -9,7 +9,7 @@ from pathlib import Path
 from md_visit_docket import __version__
 from md_visit_docket.classify import process
 from md_visit_docket.collect import InputError, collect_inputs
-from md_visit_docket.docket import Footer, render, write_docket
+from md_visit_docket.docket import STATUS_TRANSCRIBED, Footer, render, write_docket
 from md_visit_docket.endpoint import (
     EndpointNotLocal,
     EndpointUnreachable,
@@ -93,7 +93,10 @@ def run(args, now, http, resolve, environ) -> int:
         prompts=", ".join(client.prompt_ids) if called else "(none)",
         generated_at=now.strftime("%Y-%m-%d %H:%M"),
     )
-    text = render([p.row for p in processed], footer, args.visit_date, rejected)
+    results = [(p.row.name, p.results) for p in processed
+               if p.row.status == STATUS_TRANSCRIBED]
+    text = render([p.row for p in processed], footer, args.visit_date,
+                  rejected, results)
     write_docket(output, text)
     print(f"Docket written: {output} ({len(docs)} documents, "
           f"{len(rejected)} rejected)")

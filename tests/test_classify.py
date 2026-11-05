@@ -6,12 +6,12 @@ from md_visit_docket.docket import (
     NOT_PRINTED,
     STATUS_MODEL_OUTPUT_INVALID,
     STATUS_NO_TEXT_LAYER,
+    STATUS_TRANSCRIBED,
 )
 from md_visit_docket.endpoint import ModelClient
-from md_visit_docket.extractors.lab import STATUS_LAB_PENDING
 from md_visit_docket.extractors.stub import STATUS_NOT_IN_V1
 from md_visit_docket.pdftext import read_pdf
-from md_visit_docket.prompts import CLASSIFY_ID
+from md_visit_docket.prompts import CLASSIFY_ID, LAB_PAGE_ID
 
 
 def _client(fake):
@@ -37,12 +37,12 @@ def test_lab_document_copies_printed_fields(make_pdf, fake_model):
     fake = fake_model()
     result = process(read_pdf(make_pdf("labs.pdf")), _client(fake))
     assert result.doc_type == "lab_result"
-    assert result.row.status == STATUS_LAB_PENDING
+    assert result.row.status == STATUS_TRANSCRIBED
     assert result.row.patient == "PERSONA DE PRUEBA"
     assert result.row.source == "LABORATORIO CLINICO DE PRUEBA"
     assert result.row.service_date == NOT_PRINTED
     assert result.rejected == []
-    assert len(fake.chat_bodies) == 1
+    assert len(fake.chat_bodies) == 2  # classification, then the one page
 
 
 def test_classification_sends_page_one_only(make_pdf, fake_model):
@@ -105,4 +105,4 @@ def test_two_bad_replies_mark_the_document(make_pdf, fake_model):
 def test_prompt_id_is_recorded(make_pdf, fake_model):
     client = _client(fake_model())
     process(read_pdf(make_pdf("labs.pdf")), client)
-    assert client.prompt_ids == [CLASSIFY_ID]
+    assert client.prompt_ids == [CLASSIFY_ID, LAB_PAGE_ID]

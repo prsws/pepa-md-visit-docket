@@ -2,6 +2,16 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## M3 and M4 — lab extraction, README, live test (written by the reviewer)
+
+- Written and committed by the reviewer at José's word ("I need the code so you finish it"), after two builder sessions that did not finish cleanly. Tested on the reviewer's copy before it was placed here.
+- `extractors/lab.py`: one model call per page with that page's text only (prompt lab-page-v1); an empty page is not sent. Every row the model returns is checked against its own page; a page whose reply fails twice is listed under Rejected and the other pages are kept.
+- `verify.check_row`: the test name and the value must appear as whole words on the same printed line, and so must any unit, reference range or flag the model gives ("1" is not found in "104"). Otherwise the row goes to Rejected with the reason.
+- The docket gets a "Results — file" section for each transcribed document: test, value, unit, reference range, lab flag, page, as printed; "(not printed)" and "(none printed)" spelled out; "No test results found." when nothing passed.
+- `prompts.compact`: the page text sent to the model has trailing spaces cut and long blank runs shortened; words and column spacing are untouched, and the check always uses the page text itself.
+- README completed. `tests/test_live.py` runs against the real endpoint only with `-m live`.
+- 113 tests (and 1 live test, skipped by default).
+
 ## M2b — how this commit was made
 
 - The builder's first M2b commit (9dee18a) had damaged files: all ten M2b code files lost quote characters from their docstrings, and the tests could not load. The builder then lost its context, reset the branch to M2a and began the step again.

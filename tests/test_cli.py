@@ -63,12 +63,15 @@ def test_writes_a_docket_of_the_folder(make_pdf, fake_model, tmp_path, capsys):
     assert ("| 1 | 2-scan.pdf | (not printed) | (not printed) | (not printed) "
             "| 1 | Not transcribed: no text layer (scanned) |") in text
     assert ("| 2 | 10-labs.pdf | PERSONA DE PRUEBA | (not printed) "
-            "| LABORATORIO CLINICO DE PRUEBA | 1 "
-            "| Not transcribed: lab extraction not built yet (M2) |") in text
-    assert ("Tool v0.1.0 \u00b7 Model: fake-model-1 \u00b7 Prompts: classify-v1 "
-            "\u00b7 Generated 2026-11-05 11:40 (local time)") in text
+            "| LABORATORIO CLINICO DE PRUEBA | 1 | Transcribed |") in text
+    assert "## Results \u2014 10-labs.pdf\n" in text
+    assert "## Results \u2014 2-scan.pdf" not in text
+    assert "| Glucosa | 104 | mg/dL | 70-99 | H | 1 |" in text
+    assert ("Tool v0.1.0 \u00b7 Model: fake-model-1 \u00b7 Prompts: "
+            "classify-v1, lab-page-v1 \u00b7 Generated 2026-11-05 11:40 "
+            "(local time)") in text
     assert "## Rejected\nNone." in text
-    assert len(fake.chat_bodies) == 1
+    assert len(fake.chat_bodies) == 2
     assert "Docket written" in capsys.readouterr().out
 
 
