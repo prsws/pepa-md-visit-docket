@@ -1,8 +1,9 @@
 """Open each PDF, check it, fingerprint it and read its text (spec section 5)."""
+import contextlib
 import hashlib
 import io
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pdfplumber
@@ -134,20 +135,26 @@ def read_pdf(path: Path) -> PdfDoc:
     )
 
 
-def read_all(paths: list[Path]) -> list[PdfDoc]:
+def read_all(paths: list[Path], names: list[str] | None = None,
+             opening=lambda number: contextlib.nullcontext()) -> list[PdfDoc]:
     """Read every input. A file that cannot be read is kept with its problem, so
     that the others are not lost. Raises InputError, naming every bad file, when
-    one is not there or when none can be read."""
+    one is not there.
+
+    names: the ones to show, in place of the paths' own.
+    opening: gives what to hold while the PDF with this number, from 1, is open."""
     docs, problems, missing = [], [], False
-    for path in paths:
-        try:
-            docs.append(read_pdf(path))
-        except Unreadable as e:
-            problems.append(str(e))
-            docs.append(PdfDoc(path, path.name, e.sha256, 0, [], problem=e.reason))
-        except InputError as e:
-            problems.append(str(e))
-            missing = True
-    if missing or all(doc.problem for doc in docs):
+    for number, path in enumerate(paths, 1):
+        name = names[number - 1] if names else path.name
+        with opening(number):
+            try:
+                docs.append(replace(read_pdf(path), name=name))
+            except Unreadable as e:
+                problems.append(str(e))
+                docs.append(PdfDoc(path, name, e.sha256, 0, [], problem=e.reason))
+            except InputError as e:
+                problems.append(str(e))
+                missing = True
+    if missing:
         raise InputError("\n".join(problems))
     return docs

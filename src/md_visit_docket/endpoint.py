@@ -73,9 +73,13 @@ class ModelClient:
     the reply does not fit the structure; never sends anything but the
     prompt and the page text it is given."""
 
-    def __init__(self, base_url: str, model: str, http: httpx.Client | None = None):
+    def __init__(self, base_url: str, model: str, http: httpx.Client | None = None,
+                 before_asking=lambda: None):
+        """before_asking: called before each question and before its second
+        try. An error it raises ends the question."""
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.before_asking = before_asking
         self.http = http or httpx.Client(
             timeout=httpx.Timeout(600.0, connect=10.0),
             trust_env=False)  # straight to the endpoint, never through a proxy
@@ -108,8 +112,6 @@ class ModelClient:
     def ask(self, prompt_id: str, prompt: str, message: str, structure):
         """One structured question. Retries once; raises ModelOutputInvalid
         when both replies fail to fit."""
-        if prompt_id not in self.prompt_ids:
-            self.prompt_ids.append(prompt_id)
         body = {
             "model": self.model,
             "temperature": 0,
@@ -119,6 +121,9 @@ class ModelClient:
             ],
         }
         for _attempt in range(2):
+            self.before_asking()
+            if prompt_id not in self.prompt_ids:
+                self.prompt_ids.append(prompt_id)
             response = self._send("POST", "/chat/completions", json=body)
             try:
                 data = response.json()

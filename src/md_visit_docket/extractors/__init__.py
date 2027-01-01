@@ -1,7 +1,8 @@
 """The extractor registry (spec section 5, step 6).
 
-Each document type maps to one extractor. An extractor gets the document and
-the model client and returns an ExtractResult. Future extractors (imaging
+Each document type maps to one extractor. An extractor gets the document, the
+model client and a function to call with the number of each page it is about to
+ask about, and returns an ExtractResult. Future extractors (imaging
 reports, visit notes) register here without touching the rest.
 """
 from md_visit_docket.extractors.base import ExtractResult
