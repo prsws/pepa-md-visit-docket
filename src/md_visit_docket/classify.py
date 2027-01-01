@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 
 from md_visit_docket.docket import (
     NOT_READ,
+    STATUS_HIDDEN_TEXT,
     STATUS_MODEL_OUTPUT_INVALID,
     STATUS_NO_TEXT_LAYER,
     STATUS_TRANSCRIBED,
@@ -79,6 +80,9 @@ def _from_report(doc, report) -> Processed:
 
 def process_without_model(doc) -> Processed | None:
     """A scan, or a report a lab template recognizes. None: the model is needed."""
+    if doc.hidden_text:
+        return Processed(_row(doc, status=STATUS_HIDDEN_TEXT, patient=NOT_READ,
+                              service_date=NOT_READ, source=NOT_READ))
     if not doc.has_text_layer:
         return Processed(_row(doc, status=STATUS_NO_TEXT_LAYER))
     try:

@@ -23,7 +23,7 @@ The PDFs stay the originals. The docket is their index and transcript.
 - The PDFs are opened read-only and never changed.
 - Version 1 transcribes blood and urine lab results only. Other documents
   (imaging, visit notes, referrals) are listed with "Not transcribed in v1".
-  Scanned PDFs with no text layer are listed as "no text layer (scanned)".
+  Scanned PDFs are not read, only listed: see **Scans**.
 
 ## Install
 
@@ -86,14 +86,34 @@ only counts, pages and reasons, never results):
 .venv/bin/python -m md_visit_docket.templates REPORT.pdf
 ```
 
+## Scans
+
+A scan is a picture of a page, so there is no text to copy. This tool does not
+decode scans. It marks them in the docket and lists them on the screen, one per
+line, so that a separate step can pick them up:
+
+```
+Docket written: docket.md (3 documents, 0 rejected)
+Scan: /full/path/to/report.pdf
+```
+
+Some scanners put their own hidden text behind the picture. That text is the
+scanner's guess, so a file with even one such page is also treated as a scan and
+none of it is read.
+
+A file that has real text on some pages and only a picture on others is not listed
+as a scan. A lab template announces the pages it could not read; the model route
+does not.
+
 ## Exit codes
 
 | Code | Meaning |
 |---|---|
-| 0 | Docket written (some documents may be "Not transcribed", some rows "Rejected") |
+| 0 | Docket written, no scans (some documents may be "Not transcribed", some rows "Rejected") |
 | 1 | Input problem: missing, unreadable, not a PDF, password-protected, no pages, listed twice, none found. No docket written. |
 | 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, or, when a document needs the model: endpoint not on the local network, no model name, model not served. No docket written. |
 | 3 | A document needs the model and its endpoint is unreachable. No docket written. |
+| 4 | Docket written, and at least one file is a scan. This is not a failure: scripts that treat every code except 0 as one must allow for it. |
 
 ## Tests
 

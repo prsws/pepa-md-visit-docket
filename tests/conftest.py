@@ -6,8 +6,10 @@ import socket
 
 import httpx
 import pytest
+from PIL import Image
 from pypdf import PdfReader, PdfWriter
 from reportlab.lib.pagesizes import letter
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
 # One synthetic lab table, laid out in columns like a real report.
@@ -57,6 +59,32 @@ def scanned_page():
     """A page with shapes only and no text layer, like a scan."""
     def draw(pdf):
         pdf.rect(72, 500, 300, 200, fill=1)
+    return draw
+
+
+def picture(pdf, x=0, y=0, width=letter[0], height=letter[1], see_through=False):
+    """Draw a plain grey picture, page-sized unless told otherwise."""
+    grey = Image.new("RGBA", (85, 110), (200, 200, 200, 60 if see_through else 255))
+    image = grey if see_through else grey.convert("RGB")
+    pdf.drawImage(ImageReader(image), x, y, width, height,
+                  mask="auto" if see_through else None)
+
+
+def invisible_text(pdf, lines):
+    """Text that is in the file but cannot be seen, as scanners add it."""
+    text = pdf.beginText(72, 720)
+    text.setTextRenderMode(3)
+    for line in lines:
+        text.textLine(line)
+    text.setTextRenderMode(0)
+    pdf.drawText(text)
+
+
+def scan_with_text(lines):
+    """A scanned page to which the scanner added its own hidden text."""
+    def draw(pdf):
+        picture(pdf)
+        invisible_text(pdf, lines)
     return draw
 
 

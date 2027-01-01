@@ -193,7 +193,7 @@ def _docket(tmp_path, fake, *paths):
                     now=datetime.datetime(2026, 11, 5, 15, 30),
                     http=fake.client(), resolve=local_resolver,
                     environ={"PEPA_DOCKET_MODEL": "test-model"})
-    assert code == 0
+    assert code == (4 if any("scan" in p.name for p in paths) else 0)
     return out.read_text()
 
 

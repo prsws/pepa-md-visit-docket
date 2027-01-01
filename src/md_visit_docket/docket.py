@@ -10,6 +10,8 @@ NOT_READ = "(not read)"  # a template does not look for it; it may be printed
 
 STATUS_TRANSCRIBED = "Transcribed"
 STATUS_NO_TEXT_LAYER = "Not transcribed: no text layer (scanned)"
+STATUS_HIDDEN_TEXT = ("Not transcribed: scanned; the text behind the picture "
+                      "cannot be trusted")
 STATUS_MODEL_OUTPUT_INVALID = "Not transcribed: model output invalid"
 
 

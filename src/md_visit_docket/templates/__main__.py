@@ -5,7 +5,9 @@
 The screen shows only counts, pages and reasons, never names or results.
 """
 import sys
+from pathlib import Path
 
+from md_visit_docket.pdftext import read_pdf
 from md_visit_docket.templates import NotReadable, read_with_template
 
 
@@ -14,6 +16,9 @@ def main(argv) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     try:
+        if read_pdf(Path(argv[0])).is_scan:
+            print("stopped: the file is a scan", file=sys.stderr)
+            return 1
         report = read_with_template(argv[0])
     except NotReadable as e:
         print(f"stopped: {e}", file=sys.stderr)

@@ -6,7 +6,14 @@ import sys
 
 import pytest
 
-from conftest import CLASSIFY_LAB, FakeModel, local_resolver, scanned_page
+from conftest import (
+    CLASSIFY_LAB,
+    FakeModel,
+    lab_page,
+    local_resolver,
+    scan_with_text,
+    scanned_page,
+)
 from md_visit_docket import __version__, cli
 
 NOW = datetime.datetime(2026, 11, 5, 11, 40)
@@ -57,7 +64,7 @@ def test_writes_a_docket_of_the_folder(make_pdf, fake_model, tmp_path, capsys):
     make_pdf("2-scan.pdf", scanned_page(), folder=folder)
     out = tmp_path / "docket.md"
     fake = fake_model()
-    assert _run(folder, "-o", out, "--visit-date", "2026-11-12", fake=fake) == 0
+    assert _run(folder, "-o", out, "--visit-date", "2026-11-12", fake=fake) == 4
     text = out.read_text()
     assert text.startswith("# Visit docket \u2014 2026-11-12\n")
     assert ("| 1 | 2-scan.pdf | (not printed) | (not printed) | (not printed) "
@@ -78,9 +85,40 @@ def test_writes_a_docket_of_the_folder(make_pdf, fake_model, tmp_path, capsys):
 def test_only_scans_means_no_model_traffic(make_pdf, fake_model, tmp_path):
     fake = fake_model()
     out = tmp_path / "docket.md"
-    assert _run(make_pdf("scan.pdf", scanned_page()), "-o", out, fake=fake) == 0
+    assert _run(make_pdf("scan.pdf", scanned_page()), "-o", out, fake=fake) == 4
     assert fake.requests == []
     assert "Model: (not called) \u00b7 Prompts: (none)" in out.read_text()
+
+
+def test_scans_are_listed_one_per_line(make_pdf, tmp_path, capsys):
+    bare = make_pdf("2.pdf", scanned_page())
+    hidden = make_pdf("3 with space.pdf", scan_with_text(["INVENTED HIDDEN TEXT"] * 5))
+    assert _run(make_pdf("1.pdf"), bare, hidden, "-o", tmp_path / "d.md") == 4
+    shown = capsys.readouterr().out.splitlines()
+    assert shown[0].startswith("Docket written")
+    assert shown[1:] == [f"Scan: {bare}", f"Scan: {hidden}"]
+
+
+def test_no_scans_means_exit_0_and_no_list(make_pdf, tmp_path, capsys):
+    assert _run(make_pdf("1.pdf"), "-o", tmp_path / "d.md") == 0
+    assert "Scan:" not in capsys.readouterr().out
+
+
+def test_hidden_text_is_not_read_or_sent(make_pdf, fake_model, tmp_path):
+    lines = ["Glucosa      104   mg/dL   70-99   INVENTED"] * 5
+    fake, out = fake_model(), tmp_path / "d.md"
+    assert _run(make_pdf("s.pdf", lab_page(), scan_with_text(lines)), "-o", out, fake=fake) == 4
+    text = out.read_text()
+    assert fake.requests == [] and "104" not in text and "## Results" not in text
+    assert ("| (not read) | (not read) | (not read) | 2 | Not transcribed: scanned; "
+            "the text behind the picture cannot be trusted |") in text
+
+
+def test_a_failed_run_does_not_return_4(make_pdf, fake_model, tmp_path, capsys):
+    out = tmp_path / "d.md"
+    assert _run(make_pdf("1.pdf"), make_pdf("2.pdf", scanned_page()), "-o", out,
+                fake=fake_model(down=True)) == 3
+    assert not out.exists() and "Scan:" not in capsys.readouterr().out
 
 
 def test_rejected_field_reaches_the_docket(make_pdf, fake_model, tmp_path):
@@ -96,7 +134,7 @@ def test_rejected_field_reaches_the_docket(make_pdf, fake_model, tmp_path):
 def test_inputs_are_unchanged(make_pdf, tmp_path):
     paths = [make_pdf("a.pdf"), make_pdf("b.pdf", scanned_page())]
     before = [p.read_bytes() for p in paths]
-    assert _run(*paths, "-o", tmp_path / "docket.md") == 0
+    assert _run(*paths, "-o", tmp_path / "docket.md") == 4
     assert [p.read_bytes() for p in paths] == before
 
 

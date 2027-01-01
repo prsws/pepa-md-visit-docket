@@ -4,8 +4,8 @@ import datetime
 
 import pytest
 
-from caparra_pages import KEYS, PAGES, caparra_page, line
-from conftest import FakeModel, local_resolver, scanned_page, text_page
+from caparra_pages import HEAD, KEYS, PAGES, caparra_page, line
+from conftest import FakeModel, invisible_text, local_resolver, picture, scanned_page, text_page
 from md_visit_docket import cli, templates
 from md_visit_docket.classify import _from_report
 from md_visit_docket.pdftext import read_pdf
@@ -198,6 +198,15 @@ def test_the_screen_shows_no_names_or_results(report, capsys):
                                        "  page 1: asterisk disagrees with the range\n")
 
 
+def test_the_screen_says_when_it_is_a_scan(make_pdf, capsys):
+    def scanned_report(pdf):
+        picture(pdf)
+        invisible_text(pdf, [*HEAD, GOOD])
+    assert try_templates([str(make_pdf("scan.pdf", scanned_report))]) == 1
+    shown = capsys.readouterr()
+    assert shown.out == "" and shown.err == "stopped: the file is a scan\n"
+
+
 def test_the_screen_says_when_no_template_fits(make_pdf, capsys):
     assert try_templates([str(make_pdf("other.pdf"))]) == 1
     assert "no template recognizes" in capsys.readouterr().err
@@ -261,7 +270,7 @@ def test_lines_not_read_are_announced_beside_the_results(make_pdf, tmp_path):
     path = make_pdf("labs.pdf", caparra_page([GOOD, BAD]), scanned_page())
     code, text, _ = docket(tmp_path, path)
     results, rejected = text.split("## Rejected")
-    assert code == 0
+    assert code == 0  # the file has text; its scanned page is announced
     assert "| Transcribed; 2 items not read, see pages 1, 2 |" in results
     assert "**Not complete: 2 items not read, see pages 1, 2.** See Rejected, below." in results
     assert "104" not in results
