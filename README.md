@@ -17,6 +17,9 @@ The PDFs stay the originals. The docket is their index and transcript.
   test name, value, unit, range and flag must account for everything on one
   printed line, in order, so a range limit cannot pass for the result. Anything
   that fails is listed under **Rejected**, never corrected or kept quietly.
+- The patient's name from the model is shown only when it is printed beside a word
+  such as "Patient" or "Paciente". Otherwise the docket says "(not read)" and the
+  name is listed under **Rejected**, because it may be the doctor's.
 - A report from a lab or clinic that has a template is read with fixed rules and
   no model. Every other document goes to the model. See **Templates**.
 - The model runs on the user's own network. The tool refuses any endpoint whose
