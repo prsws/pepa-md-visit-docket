@@ -15,6 +15,8 @@ def same_file(docs) -> dict[int, Processed]:
     listed, and its results are not copied a second time."""
     first, found = {}, {}
     for i, doc in enumerate(docs):
+        if doc.problem:
+            continue
         j = first.setdefault(doc.sha256, i)
         if j != i:
             found[i] = Processed(_row(

@@ -2,6 +2,19 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## One bad or unknown file no longer stops the docket
+
+- A file that is damaged, password-protected, empty or not readable is listed with the reason, and the others are read. Before, no docket was written.
+- A damaged file that opens but lost a page is listed too, because the PDF readers count a different number of pages. Before, the page was lost and the status was just "Transcribed". A damaged page that loses only some lines can still go unnoticed.
+- A document no template recognizes is listed as needing the model when there is no model name, the model is not served, or the endpoint cannot be reached, also halfway through. Before, no docket was written.
+- New exit code 5: the docket was written and is not finished. The docket says so at the top, and the screen lists each file. It comes before code 4; scans are still listed.
+- The run still stops, with no docket, when a file is not there or is listed twice, when no file can be read, when the endpoint is not on the local network, and when a missing model leaves nothing transcribed.
+- A fault in a template costs only the file it was reading.
+- `~$` files that some programs leave in a folder are skipped, unless they are real PDFs.
+- Fixed a test that failed by chance, in about 1 run of 20: it looked for "104" in the whole docket, and a file's fingerprint can contain it. The docket was right.
+- Spec v0.9 describes this, in section 23.
+- 295 tests, all on invented files. Run on real files outside this repo: a folder that gave no docket before now gives one. With 11 lab reports, 2 imaging readings, a scan, a report from a lab with no template and a damaged copy together, all 133 readings of the lab reports are exact and the files that were not read are listed.
+
 ## Nothing missing, repeated or mixed up in silence
 
 Found by running the real files mixed together, merged and damaged. No wrong value was shown, but some things were left out or repeated without a word.

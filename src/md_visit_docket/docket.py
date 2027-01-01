@@ -21,7 +21,7 @@ STATUS_MODEL_OUTPUT_INVALID = "Not transcribed: model output invalid"
 @dataclass
 class DocumentRow:
     name: str
-    pages: int
+    pages: int | str
     status: str
     sha256: str
     patient: str = NOT_PRINTED
@@ -157,6 +157,16 @@ def _reading_section(result: Results, findings: bool) -> list[str]:
     return lines
 
 
+def _unfinished_warning(documents, unfinished) -> list[str]:
+    if not unfinished:
+        return []
+    many = len(unfinished) > 1
+    return [f"**This docket is not finished: {len(unfinished)} document{'s were' if many else ' was'} not read.**", "",
+            *(f"- Document {n}, {_escaped(documents[n - 1].name)}: "
+              f"{_escaped(documents[n - 1].status.removeprefix('Not transcribed: '))}"
+              for n in unfinished), ""]
+
+
 def _patients_warning(patients) -> list[str]:
     if not patients:
         return []
@@ -170,11 +180,13 @@ def render(documents: list[DocumentRow], footer: Footer,
            visit_date: str | None = None,
            rejected: list[RejectedItem] = (),
            results: list[Results] = (), findings: bool = False,
-           patients: list[tuple[str, list[int]]] = ()) -> str:
+           patients: list[tuple[str, list[int]]] = (),
+           unfinished: list[int] = ()) -> str:
     """results: one Results for each transcribed document, in document order.
     findings: reprint the findings of imaging readings, not only the impression.
     patients: the names printed, each with its documents, when they do not
-    look like one person's."""
+    look like one person's.
+    unfinished: the numbers of the documents that another run may read."""
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -182,6 +194,7 @@ def render(documents: list[DocumentRow], footer: Footer,
         "> Machine-transcribed from the documents listed below. Not interpreted.",
         "> Check every value against the original before relying on it.",
         "",
+        *_unfinished_warning(documents, unfinished),
         *_patients_warning(patients),
         "## Documents",
         "| # | File | Patient (as printed) | Service date (as printed) "

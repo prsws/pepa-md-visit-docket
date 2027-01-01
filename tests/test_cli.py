@@ -109,7 +109,8 @@ def test_hidden_text_is_not_read_or_sent(make_pdf, fake_model, tmp_path):
     fake, out = fake_model(), tmp_path / "d.md"
     assert _run(make_pdf("s.pdf", lab_page(), scan_with_text(lines)), "-o", out, fake=fake) == 4
     text = out.read_text()
-    assert fake.requests == [] and "104" not in text and "## Results" not in text
+    shown = text.split("| File | SHA-256 |")[0]  # a fingerprint can hold any digits by chance
+    assert fake.requests == [] and "104" not in shown and "## Results" not in shown
     assert ("| (not read) | (not read) | (not read) | 2 | Not transcribed: scanned; "
             "the text behind the picture cannot be trusted |") in text
 

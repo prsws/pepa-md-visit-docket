@@ -1,0 +1,723 @@
+# pepa-md-visit-docket — Build Spec v0.9
+
+**Date:** 1 Jan 2027 (v0.2: brought in line with the code as built, section 16; v0.3: changes after the first run on real lab pages, section 17; v0.4: what was done and what was not; v0.5: lab templates, used automatically, sections 18 to 20; v0.6: scans are flagged for a separate step, section 21; v0.7: readings from one imaging center, sections 8, 10 and 19; v0.8: nothing missing, repeated or mixed up in silence, section 22; v0.9: one bad or unknown file no longer stops the docket, section 23)
+**Repo:** `prsws/pepa-md-visit-docket` on GitHub, public. Changes reach `main` by pull request, which the project owner merges.
+**Status:** M0 to M10 are built and 295 tests pass. Reports from Laboratorio Clínico Plaza Caparra and readings from Advanced Imaging & Interventional Center (AIIC) are read by templates, without a model; section 19 has the evidence. Other labs still go to the model, which has not been good enough on real reports (section 18).
+**Runs on:** the user's Mac (built and tested on a MacBook Pro)
+**Model:** needed only for documents no template recognizes. Local only, on the Mac Studio, through llama-swap (OpenAI-compatible endpoint)
+**Built by:** OpenCode for M0, M1 and M2a, Claude reviewing each; Claude for M2b and M3 to M10 (see section 16)
+**Scope:** v1 transcribes plain blood and urine lab results, and the readings of an imaging center that has a template. Everything else is a stub.
+
+---
+
+## 1. Purpose
+
+Read the PDFs the user downloaded from patient portals for a doctor visit and write one Markdown file, the **docket**: a list of the documents plus a word-for-word transcription of their lab results, each value cited to its file and page, and of the impression in imaging readings.
+
+The PDFs stay the originals. The docket is their index and transcript. Printing the PDFs is not this tool's job.
+
+## 2. Ground rules
+
+1. **Not interpreted.** The docket copies what is printed. It never judges a value, compares results, explains, summarizes in its own words, translates, or converts units. A flag (H, L, Alto, Bajo) appears only if the lab printed it on that line. A bracket graphic such as `[ * ]` is not a flag (section 17).
+2. **Originals are never touched.** Inputs are opened read-only.
+3. **No model where a template fits; a local model otherwise.** The only network traffic is to the configured model endpoint, and that endpoint must resolve to a private or loopback address (section 6). No telemetry, no update checks.
+4. **Every value is checked against the page.** A value that does not appear on the page's own text, whether a model or a template gave it, is dropped and listed under "Rejected", never corrected or kept silently (section 7).
+5. **Nothing is left out in silence.** What was not read, was repeated, or may belong to another person is announced where the results are, not only at the end (section 22). A file that could not be read does not take the others with it (section 23).
+6. **"Nothing" is a valid answer.** The model may return no rows; the tool never forces it to fill a field. A template leaves out a line it cannot read safely and says so; it never guesses.
+7. **No real documents in the repo.** These are protected health information (PHI). Tests generate synthetic PDFs at test time. `.gitignore` excludes every PDF and everything under any `out/` or `dockets/` folder. The repo is public, so this covers real values quoted in tests, specs and the changelog too: examples are always invented, and no test may pair a test name with the result it has on a real report. Check before every push.
+8. **Headings in English, content as printed.** Spanish test names, units and dates stay exactly as the lab printed them.
+9. **No links to Claude sessions or chats** anywhere in the repo (commits, README, code comments).
+10. **English** for code, comments, messages and docs.
+
+## 3. Technology
+
+- Python 3.11 or newer. MIT license.
+- Runtime dependencies, each pinned to an exact version in `pyproject.toml`:
+  - `pdfplumber` (MIT) — page text with layout preserved, so each table row stays on one line.
+  - `pypdf` (BSD) — opening, encryption check, page count.
+  - `pypdfium2` (BSD-3-Clause, Apache-2.0) — finding hidden text behind a page-sized picture. `pdfplumber` already needs it.
+  - `pydantic` (MIT) — validating the model's output against a fixed structure.
+  - `httpx` (BSD) — calling the model endpoint.
+- Dev dependencies: `pytest`, `reportlab` (BSD) for generating synthetic test PDFs.
+- Command name: `md-visit-docket`; Python package `md_visit_docket`.
+
+## 4. Command-line interface
+
+```
+md-visit-docket INPUT [INPUT ...] -o OUTPUT.md [--visit-date YYYY-MM-DD]
+                [--endpoint URL] [--model NAME] [--findings] [--force]
+```
+
+| Argument | Meaning |
+|---|---|
+| `INPUT` | One or more PDF files and/or folders. Required. |
+| `-o`, `--output` | Path of the docket to write. Required. Must end in `.md`. |
+| `--visit-date` | Date shown in the docket title. Optional; without it the title is "Visit docket". |
+| `--endpoint` | Model endpoint base URL. Default from env `PEPA_DOCKET_ENDPOINT`, else `http://192.168.10.5:7999/v1`. |
+| `--model` | Model name as llama-swap knows it. Default from env `PEPA_DOCKET_MODEL`; required only when a document needs the model. |
+| `--findings` | Also reprint the findings of imaging readings. Without it, the docket says they are in the original. |
+| `--force` | Allow overwriting an existing docket. |
+| `--version`, `-h` | Version and help. |
+
+Input list rules (carried over from the packet spec):
+- Files are used in the order given; a folder expands in place to the `.pdf` files directly inside it (any case), not recursive, hidden files skipped, `~$` files skipped unless they are real PDFs (section 23), sorted by filename in natural order, case-insensitive (`2-x` before `10-x`).
+- A file that is not there, a file listed twice, an empty list, or an output path equal to an input is an error.
+
+## 5. Pipeline
+
+For each input PDF, in order:
+
+1. **Open and check.** Must open with `pypdf`. If encrypted, try an empty password (owner-password-only portal PDFs open this way); if it still won't open, it is password-protected. A file that cannot be opened or read, has no pages, or in which the three PDF readers count a different number of pages, gets the status `not transcribed: could not be opened` with the reason, goes through no further step, and the others go on. If no file at all can be read → input error, exit code 1.
+2. **Fingerprint.** SHA-256 of the file's bytes. A file with the same bytes as an earlier one is listed with the status `not repeated: the same file as` and the other's number and name. Its results are not copied again, and it goes through no further step; if it is a scan, it is still listed on the screen. Files that could not be opened are not compared.
+3. **Text per page** with `pdfplumber` (`extract_text(layout=True)`), kept page by page.
+   The text sent to the model is compacted: trailing spaces cut from each line and runs of blank lines shortened. Words, column spacing and line order are untouched, and every check uses the page text itself.
+4. **Text-layer check.** If the whole document has fewer than 40 non-whitespace characters of text → status `not transcribed: no text layer (scanned)`. No model call.
+   **Hidden-text check.** If pictures cover at least 80% of a page and any of its text cannot be seen, because it is invisible or a solid picture was drawn over it, the whole file is a scan: status `not transcribed: scanned; the text behind the picture cannot be trusted`. One such page is enough. Nothing in the file is read by a template or sent to the model, because that text is a scanner's guess. Text on top of a background picture, or under a see-through watermark, is not hidden.
+4a. **Templates** (section 19). Every document with text is offered to the templates, in the order they are listed. No model and no network. The number is 4a so that steps 5 to 7, which the code cites, keep theirs.
+   - One can read it → its rows, or its reading, are kept, what it could not read goes to Rejected, and steps 5 to 7 are skipped.
+   - One recognizes the lab or clinic but none can read the document → status `not transcribed: ` and the reason. It is not passed to the model, so nothing is guessed.
+   - A template stops with an error of its own → status `not transcribed: a template stopped with an error` and the kind of error, without its text, which could quote the page. The others go on.
+   - None recognizes it → step 5.
+5. **Classify** (one model call, first page's text plus page count). The model answers one of `lab_result`, `other`, `unknown`, and copies, if printed: patient name, service/collection date, lab or facility name. Each copied field goes through the word-for-word check (section 7); a field that fails becomes `(not printed)` and is listed under Rejected.
+6. **Route by type** through an extractor registry:
+   - `lab_result` → **LabExtractor** (v1, below).
+   - `other`, `unknown` → **StubExtractor**: status `not transcribed in v1: not a blood or urine lab result`. No further model calls.
+   Future extractors (visit notes, for example) register here without touching the rest.
+7. **LabExtractor** (labs without a template): one model call **per page**, sending only that page's text. A page with no text is not sent; it is listed under Rejected. The model returns rows (section 8). Each row goes through the word-for-word check; passing rows are kept with their page number, failing rows go to Rejected.
+
+If a model call returns output that fails Pydantic validation, retry once. If it fails again: for classification, the document gets status `not transcribed: model output invalid`; for a lab page, that page is listed under Rejected ("Page", "model output invalid") and the other pages are kept. A lab document whose every page failed gets status `not transcribed: model output invalid`. Every such case is listed under Rejected. In a lab document that was transcribed, pages that were not read are also announced in the Status column and above the results.
+
+All documents go through steps 1 to 4a first. If none needs the model, the model name and the endpoint are not looked at. Before the first document that needs it, the tool runs the endpoint guard (section 6) and asks the endpoint's `/models` list whether the model is served.
+
+If there is no model name, the model is not served, or the endpoint cannot be reached (or answers with a server error), each document that needs the model and has not been read gets the status `not transcribed: needs the model` with the reason, and what was read is kept. This holds halfway through a run too: after the first failure the model is not asked again. But if nothing at all was transcribed, the tool stops with no docket: exit code 2 for the name or the model, 3 for the endpoint. A docket where everything says "not transcribed" because the Mac Studio was asleep would mislead.
+
+Model call settings: temperature 0. No JSON-schema response format is requested: each prompt names the keys of the one JSON object it wants. From the reply, a `<think>...</think>` block is dropped, the text from the first `{` to the last `}` is parsed, and the result is validated with Pydantic. Extra keys are ignored.
+
+## 6. Endpoint guard
+
+Before any model call, resolve the endpoint's host. Every resolved address must be loopback or private (127/8, 10/8, 172.16/12, 192.168/16, `::1`, `fc00::/7`). Otherwise exit code 2: `endpoint is not on the local network`, and no docket, even if templates read other documents: a wrong address is not a model that happens to be off. A host name that does not resolve counts as an endpoint that cannot be reached (section 5). There is no option to override this in v1.
+
+## 7. Word-for-word check
+
+Compare against the text of the page the value is cited to, after normalizing both sides the same way:
+- Unicode NFC.
+- Runs of whitespace collapsed to one space.
+- Dash variants (hyphen, en dash, em dash, minus sign) treated as the same character.
+- Dot leaders (a run of two or more full stops, as in `GLUCOSE.......MG/DL`) treated as spacing. A single full stop is never touched.
+
+Nothing else is normalized: case, decimal separators, `<` and `>`, and spelling must match.
+
+Rules for a lab row from the model:
+- `test_name` and `value` must both appear **on the same line** of the page text, each as whole words (nothing but whitespace or the line's ends on either side, so `1` is not found in `104`).
+- `unit`, `reference_range` and `flag`, when given, must each appear as whole words on that same line. A field that is empty or only whitespace counts as not given.
+- If any of these fails, the whole row goes to Rejected with the reason (for example, `value "104" not on the same line as "Glucosa"`).
+
+Rules for a row from a template: the name and the value must be given, and every field given must be part of the one printed line the template says it read. It is not a whole-word check, because this lab prints some long names straight into the unit and the template knows where the unit column starts. A row that fails goes to Rejected.
+
+Rules for an imaging reading from a template: every text copied must be in the page's own text, with spaces ignored because a wrapped line is joined back. If one is not, nothing of the reading is shown and the status is `not transcribed: the text copied does not match the page`.
+
+For rows from the model, the docket shows the model's strings, which by then are proven to be present on the page.
+
+## 8. Structures
+
+What the model must return:
+
+```python
+class Classification(BaseModel):
+    doc_type: Literal["lab_result", "other", "unknown"]
+    patient_name: str | None
+    service_date: str | None      # as printed, not reformatted
+    source_name: str | None       # lab or facility, as printed
+
+class LabRow(BaseModel):
+    test_name: str
+    value: str                    # string, as printed ("5.8", "<0.5", "Negativo")
+    unit: str | None
+    reference_range: str | None
+    flag: str | None              # only if printed on the row
+
+class LabPage(BaseModel):
+    rows: list[LabRow]            # may be empty
+```
+
+Page numbers are added by the tool, not asked of the model.
+
+What a template returns (`templates/common.py`):
+
+```python
+@dataclass
+class Report:
+    template: str      # the id of the template that read it
+    lab: str           # the lab's name, as printed
+    date: str          # YYYY-MM-DD
+    date_printed: str  # the same date, as printed
+    date_label: str    # the words the report prints beside the date
+    rows: list         # test_name, value, unit, low, high, page, printed_line
+    flagged: list      # page, reason, printed_line
+    other: list        # (page, text) of lines that are not tests
+    patient: str       # as printed; empty when it was not found
+    notes: list        # page, where, text: what else the lab printed
+
+@dataclass
+class Section:
+    role: str          # Reason for exam, Comparison, Impression or Findings
+    heading: str       # as printed, without the colon
+    paragraphs: list
+
+@dataclass
+class Reading:         # an imaging study, in place of a Report
+    template: str
+    source: str        # the clinic's name
+    patient: str       # this and the next five as printed
+    date_printed: str
+    exam: str
+    physician: str
+    signed_by: str     # empty when there is no signature line
+    sections: list     # Section
+    left_out: list     # headings known and not copied
+    flagged: list      # page, what, reason
+```
+
+## 9. Prompts (v2, versioned)
+
+Each prompt has an id (`classify-v2`, `lab-page-v2`) recorded in the docket footer. A prompt's text never changes under the same id. The exact text is in `prompts.py`; there, the last line of each prompt also spells out the JSON keys of section 8. Text, in English:
+
+**classify-v2**
+> You are copying information from a medical document. Do not interpret anything.
+> Decide whether this document is a blood or urine laboratory result report. Answer `lab_result` only if it is a table of test results from a clinical lab. Answer `other` for anything else (imaging, visit notes, referrals, bills). Answer `unknown` if you cannot tell.
+> Copy the patient name, the service or collection date, and the lab or facility name exactly as printed. If one is not printed, use null. Do not reformat dates.
+> The patient is the person the tests were done on. Never use the name of the doctor or physician who ordered the tests (it is printed near words such as Physician, Doctor, Dr., Medico, Referido), and never use an address.
+> Reply with one JSON object only.
+
+**lab-page-v2**
+> You are copying lab results from one page of a report. Do not interpret anything.
+> For each test result on this page, copy exactly as printed: the test name, the result value, the unit, the reference range, and the flag. Use null for anything not printed on that row. Copy a flag only if the lab printed it on the row; never decide one yourself.
+> A flag is a letter or word printed on the row, such as H, L, HI, LO, Alto or Bajo. A bar or bracket graphic such as [ * ] is not a flag: use null for it.
+> Many labs join the test name to the unit with a line of dots. Copy the test name without those dots.
+> Do not translate, convert units, reformat numbers, or add tests that are not on the page. If the page has no test results, return an empty list.
+> Reply with one JSON object only.
+
+## 10. Docket format
+
+The output of the command on four invented documents, the first from a lab with a template:
+
+```markdown
+# Visit docket — 2026-11-12
+
+> Machine-transcribed from the documents listed below. Not interpreted.
+> Check every value against the original before relying on it.
+
+## Documents
+| # | File | Patient (as printed) | Service date (as printed) | Source (as printed) | Pages | Status |
+|---|------|----------------------|---------------------------|---------------------|-------|--------|
+| 1 | 01-labs.pdf | PRUEBA, PERSONA DE | MAR 5,2031 (Ordered On) | Laboratorio Clinico Plaza Caparra, Inc | 1 | Transcribed; 1 item not read, see page 1; 1 note by the lab |
+| 2 | 02-labs.pdf | PERSONA DE PRUEBA | (not printed) | LABORATORIO CLINICO DE PRUEBA | 1 | Transcribed |
+| 3 | 03-xray.pdf | (not printed) | (not printed) | (not printed) | 1 | Not transcribed in v1: not a blood or urine lab result |
+| 4 | 04-referral.pdf | (not printed) | (not printed) | (not printed) | 1 | Not transcribed: no text layer (scanned) |
+
+## Results — 01-labs.pdf
+Read by the lab template lab-plaza-caparra-v2, without a model.
+
+**Not complete: 1 item not read, see page 1.** See Rejected, below.
+
+**Also printed by the lab, word for word:**
+
+- Page 1, after SODIUM: SPECIMEN HEMOLYZED
+
+| Test (as printed) | Value | Unit | Reference range | Lab flag | Page |
+|---|---|---|---|---|---|
+| HEMOGLOBIN | 14.10 | G/DL | 12.00 - 18.00 | (none printed) | 1 |
+| SODIUM | 141 | MMOL/L | 136 - 145 | (none printed) | 1 |
+
+## Results — 02-labs.pdf
+| Test (as printed) | Value | Unit | Reference range | Lab flag | Page |
+|---|---|---|---|---|---|
+| Glucosa | 104 | mg/dL | 70-99 | H | 1 |
+| Creatinina | 0.9 | mg/dL | 0.7-1.3 | (none printed) | 1 |
+
+## Rejected
+| File | Page | What | Reason |
+|---|---|---|---|
+| 01-labs.pdf | 1 | Line "GLUCOSE.................MG/DL........ 104 [ * ] 70 99" | not read: asterisk disagrees with the range |
+| 02-labs.pdf | 1 | Row "Hemoglobina A1c" | test name "Hemoglobina A1c" not found on the page |
+
+---
+Tool v0.1.0 · Model: (name reported by the server) · Prompts: classify-v2, lab-page-v2 · Templates: lab-plaza-caparra-v2 · Generated 2027-01-01 09:40 (local time)
+
+| File | SHA-256 |
+|---|---|
+| 01-labs.pdf | (full hash) |
+| 02-labs.pdf | (full hash) |
+| 03-xray.pdf | (full hash) |
+| 04-referral.pdf | (full hash) |
+```
+
+An imaging reading from a clinic with a template, also invented:
+
+```markdown
+## Reading — 05-knee.pdf
+Read by the template img-aiic-v1, without a model.
+
+- Exam: INVENTED KNEE SERIES
+- Date: MARCH 5, 2031
+- Physician: NOBODY, INVENTED
+- Signed by: Nobody At All, M.D.
+
+### Reason for exam (printed as CLINICAL INDICATION)
+
+> Invented reason for a test page.
+
+### Comparison
+
+> None, this page is invented.
+
+### Impression
+
+> 1. Nothing here is real.
+>
+> 2. This is a test page.
+
+The findings are in the original report and are not reprinted here.
+
+Printed but not copied: DIAGNOSIS CODE, TECHNIQUE, NOTE.
+```
+
+Rules:
+- Every cell is spelled out. Empty values print as `(not printed)` or `(none printed)`, never blank or a dash.
+- A "Results" section appears only for documents whose status begins with Transcribed; if transcribed with zero rows, the section says "No test results found."
+- For an imaging reading:
+  - The section is called "Reading" and names the template. The exam, date, physician and signature come first, then the reason for the exam, the comparison and the impression, word for word and with the printed numbering. A heading printed in other words is shown beside the docket's own.
+  - The findings are not reprinted, and one line says that they are in the original report. With `--findings` they follow the impression, word for word.
+  - A part the page does not have is `(not printed)`; one that could not be read is `(not read)`. Headings known and not copied are named at the end.
+  - Patient and date are as printed. The page says only "Date", so the docket does not call it the date of the exam. The source is marked "(from its logo)".
+  - Characters that Markdown would act on are escaped, so the text shows as printed.
+- For a lab report read by a template:
+  - The Results section names the template. The footer lists the templates used, if any.
+  - If anything was not read, the Status column and a line above the results say how many items and on which pages, and Rejected lists each one with its reason. With no rows at all, the section says "No test results could be read."
+  - Patient is as printed, or `(not read)` when the template did not find the name.
+  - What else the lab printed is listed above the results, word for word, with its page and the test it follows, and counted in the Status column (section 22).
+  - The date is as printed, followed by the lab's own label in parentheses.
+  - A range printed in two columns is joined with a dash. A range printed as one entry is copied whole.
+  - Lab flag is `(none printed)`. The bracket graphic is not copied (section 17).
+- When a file could not be opened, or needs a model that is not available, a warning at the very top says that the docket is not finished and lists each one with its number, name and reason. In the table, what was not read is `(not read)`.
+- When the names printed may not be one person's, a warning above the Documents table lists each name with its documents.
+- Results that are the same as an earlier document's are kept, and both the Status column and a line in the section say which document.
+- If nothing was rejected, the Rejected section says "None."
+- Pipe characters inside printed text are escaped so tables don't break.
+- The docket is written to a temporary file in the output folder, then renamed into place.
+
+On the screen, after the docket is written: one line with the docket's path and the counts; if there is more than one patient name, `Check: more than one patient name in these documents`, without the names; then one line for each file that is a scan, `Scan: ` followed by its full path. This list is for the separate step that will decode scans (section 21). Last, one line for each file that was not read, `Not read: ` or `Needs the model: ` followed by its full path.
+
+## 11. Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Docket written, no file is a scan, and none is left for another run (even if some documents were not transcribed or rows were rejected) |
+| 1 | Input problem: a file that is not there or is listed twice, an empty list, or no file that can be read. No docket written. |
+| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, output equals an input; and, when a document needs the model, endpoint not on the local network. Also no model name or model not served, when nothing was transcribed. No docket written. |
+| 3 | A document needs the model, its endpoint is unreachable, and nothing was transcribed. No docket written. |
+| 4 | Docket written, and at least one file is a scan. Not a failure; a script that treats every code except 0 as one must allow for it. |
+| 5 | Docket written and not finished: at least one file could not be opened, or needs a model that is not available. It comes before code 4; scans are still listed. |
+
+Errors go to standard error, name the file, and say what is wrong in plain words.
+
+## 12. Repository layout
+
+```
+pepa-md-visit-docket/
+  pyproject.toml
+  README.md
+  LICENSE                 (MIT)
+  .gitignore
+  CHANGELOG.md            (append-only)
+  QUESTIONS.md            (append-only)
+  specs/                  (this spec and its earlier versions)
+  src/md_visit_docket/
+    __init__.py           (version)
+    cli.py                (arguments, exit codes)
+    classify.py           (one document through the pipeline)
+    collect.py            (input list, natural sort)
+    compare.py            (repeated documents, mixed patients)
+    pdftext.py            (open, encryption, fingerprint, page text, text-layer check)
+    endpoint.py           (endpoint guard, HTTP client, retry-once)
+    prompts.py            (prompt texts and ids)
+    schemas.py            (Pydantic structures)
+    extractors/
+      __init__.py         (registry)
+      base.py             (ExtractResult)
+      lab.py              (LabExtractor)
+      stub.py             (StubExtractor)
+    templates/
+      __init__.py         (the list of templates; picks the one that can read a document)
+      __main__.py         (try the templates on one document; shows only counts)
+      common.py           (Report, Reading, the refusals, helpers for dotted lines)
+      img_aiic.py
+      lab_plaza_caparra.py
+    verify.py             (word-for-word check)
+    docket.py             (Markdown writer)
+  tests/
+    conftest.py           (synthetic PDF builders, fake model client)
+    test_collect.py
+    test_compare.py
+    test_pdftext.py
+    test_endpoint.py
+    test_verify.py
+    test_classify.py
+    test_lab.py
+    caparra_pages.py      (invented pages in the Plaza Caparra layout)
+    test_lab_plaza_caparra.py  (the template, alone and in the docket)
+    aiic_pages.py         (invented readings in the AIIC layout)
+    test_img_aiic.py      (the template, alone and in the docket)
+    test_docket.py
+    test_cli.py
+    test_unfinished.py    (files that cannot be opened, a model that is not there)
+    test_live.py          (marked "live"; skipped unless run on purpose against the Mac Studio)
+```
+
+## 13. Milestones
+
+The builder stops after each one and reports. Claude checks the claims in the code before the next is released. (As built: M2 was done in two halves, M2a and M2b; see section 16.)
+
+- **M0 — Scaffold.** Layout, pinned dependencies, `md-visit-docket --help` and `--version`, `.gitignore`, LICENSE, README stub, `pytest` runs.
+- **M1 — Documents without the model.** Input list, PDF checks, fingerprints, page text, text-layer check. Docket with the Documents table (every lab-looking document marked "Not transcribed: model not called (M1)"), footer, Rejected "None.", temp-file write, `--force`, exit codes 0–2.
+- **M2 — Endpoint and classification.** Endpoint guard, HTTP client, retry-once, exit code 3, classification with copied fields checked word for word, extractor registry with StubExtractor. Tests use a fake model client.
+- **M3 — Lab extraction.** LabExtractor per page, word-for-word check on rows, Results and Rejected sections, Markdown escaping. Tests use a fake model client that also returns invented values to prove they are rejected.
+- **M4 — Finish.** README complete, all acceptance tests pass, live test against the Mac Studio with synthetic PDFs, then the project owner's run on real downloads (outside the repo).
+- **M5 — First real lab pages.** Added after that run: dot leaders in the word-for-word check, prompts v2 (section 17).
+- **M6 — Lab templates.** The `templates/` folder, the Plaza Caparra template, and the docket using it automatically (section 19).
+- **M7 — Scans flagged.** Exit code 4, the list of scans, and the hidden-text check (section 21).
+- **M8 — Imaging readings.** The AIIC template, the "Reading" section, and `--findings` (section 19).
+- **M9 — Nothing in silence.** Unread pages, lab notes, repeats and mixed patients are announced (section 22).
+- **M10 — One file does not stop the rest.** Files that cannot be read are listed, exit code 5, and `~$` files are skipped (section 23).
+
+What is done and what is not: section 18.
+
+## 14. Acceptance tests
+
+All with synthetic PDFs generated at test time; the model is a fake client except in `test_live.py`.
+
+1. Folder input: documents appear in natural filename order.
+2. Inputs are byte-identical before and after a run.
+3. A PDF with no text layer: status "no text layer (scanned)", and the fake model client records zero calls for it.
+4. A document classified `other`: stub status, and no lab-extraction call is made for it.
+5. A lab page whose rows all match: every row appears with the correct page number.
+6. The fake model returns a value not on the page: the row is in Rejected, not in Results.
+7. The fake model returns a real value but on a different line from the test name: the row is rejected.
+8. The fake model returns a flag the page does not print on that row: the row is rejected.
+9. Spanish test names and a value like `<0.5` pass through unchanged.
+10. A range printed with an en dash, returned with a hyphen: accepted (dash normalization).
+11. A value printed `5,8` returned as `5.8`: rejected (decimal separators are not normalized).
+12. Invalid JSON twice from the fake model: that page is "model output invalid" and listed under Rejected; the run still exits 0.
+13. Endpoint unreachable and nothing transcribed: exit 3, no docket file.
+14. Endpoint `https://api.example.com/v1`: exit 2 before any connection attempt.
+15. Output exists without `--force`: exit 2, file unchanged. With `--force`: replaced.
+16. A printed value containing `|`: the table renders correctly.
+17. A patient name copied by the model that is not on the page: shown as "(not printed)" and listed under Rejected.
+18. The footer lists the tool version, model name, prompt ids and a full SHA-256 for every input.
+
+Added with M6:
+
+19. A report a template recognizes: transcribed with no model name set and no request sent; the PDF is unchanged.
+20. A line the template cannot read: not in Results, announced in Status and above the results, listed under Rejected with its page and reason. The same for a page with no text.
+21. A report where no line could be read: the section does not say "No test results found."
+22. A known lab in another layout: "Not transcribed" with the reason, and no request sent, even with a model set.
+23. A known lab and another lab together: only the other one's text reaches the model, and the order of the documents is kept.
+24. A document no template recognizes and no model name: exit 2 and no docket when nothing was transcribed; otherwise test 50.
+25. A template row that is not on its printed line: rejected.
+26. The template alone: every invented row is read exactly, each unsafe form is flagged for the right reason, and no line of the page disappears.
+
+Added with M7:
+
+27. A scan among other files: exit 4, the docket is written, and each scan is listed on its own line with its full path, also when the path has a space. No scans: exit 0 and no list.
+28. Hidden text behind a page-sized picture, in each form: invisible, drawn over, drawn over by a tilted picture, a page stored in strips, and nested in groups. The file is a scan, even if only one page is like that.
+29. Not a scan: plain text, text on a background picture, text under a see-through watermark, and a small picture with invisible text.
+30. Hidden text never reaches the docket, a template or the model.
+31. A run that fails does not return 4 and lists nothing.
+
+Added with M8:
+
+32. An imaging reading: the impression, reason and comparison appear word for word, with wrapped lines joined and the printed numbering kept, and no request is sent.
+33. Findings: left out by default, with a line that says where they are; reprinted word for word with `--findings`.
+34. The PIN, the record number and the date of birth never reach the docket, with or without `--findings`, also when one is printed in an unexpected place or in a heading.
+35. Announced and listed under Rejected: an unknown heading, text after the signature or below the last line, a longer note than usual, an empty section, a missing signature.
+36. Not transcribed, and not sent to the model: no impression, a heading printed twice, no exam name, different lines at the top or bottom, more than one page.
+37. The same page without the logo is not taken for this clinic.
+38. Text that is not on the page: nothing of the reading is shown.
+
+Added with M9:
+
+39. A page of something else in a lab report's PDF, before or after it: announced in Status and above the results, and listed under Rejected.
+40. A page with no text in a document the model reads: announced the same way.
+41. A comment among or below the results: shown word for word with its place. Familiar lines are not shown; a comment that begins like one is.
+42. A word such as "CORRECTED" at the top of a lab page: only that word is shown.
+43. Two patients in one lab file: not transcribed, and the message names nobody. Two patients in different files: announced at the top, and on the screen without the names.
+44. One person's name written in two ways: no warning.
+45. The same file twice: copied once, and not sent to the model again. The same results in another file: both kept, the second says so. Different results: nothing is said.
+46. A page that is in a lab report twice: read once, and the repeat is listed.
+
+Added with M10:
+
+47. A damaged, password-protected or empty file among others, or one that lost a page: exit 5, the others are read, and the file is listed at the top, in the table and on the screen with its reason.
+48. Two damaged files: neither is called a repeat of the other. A damaged file and a scan: exit 5, and both are listed.
+49. No file that can be read, or one that is not there: exit 1, no docket, and every bad file is named.
+50. A document that needs the model, with no model name, a model that is not served or an endpoint that is down: exit 5, and what the templates read is kept.
+51. An endpoint that stops answering halfway: what was read is kept, and the rest is listed without asking again.
+52. An endpoint outside the local network: exit 2 and no docket, also when a template read another document.
+53. A fault in a template: the other files are read, and the text of the error is not shown.
+54. A `~$` file in a folder: skipped, unless it is a real PDF.
+
+## 15. Out of scope for v1
+
+- Imaging from a clinic with no template, pathology, visit notes, referrals (stubs exist; extractors come later)
+- OCR (reading scanned PDFs): a separate process, for later (section 21)
+- Pulling documents from PaperlessMD
+- Rendering the docket to PDF
+- Comparing with earlier results, trends, or any judgement of values
+- Translation or unit conversion
+- Sending the docket anywhere
+
+## 16. As built (5 Nov 2026)
+
+The code was built in these commits, on the OpenCode machine (`~/pepa-md-visit-docket`):
+
+| Commit | Step | Made by |
+|---|---|---|
+| `f2e3b01` | M0: scaffold | OpenCode, from the reviewer's tested text; reviewed |
+| `96b2df4` | M1: documents without the model | OpenCode, from the reviewer's tested text; reviewed |
+| `d42e884` | M2a: the model endpoint and the word-for-word check | OpenCode, from the reviewer's tested text; reviewed |
+| `0786a19` | M2b: classification in the command | Claude. OpenCode's own M2b commit had damaged files and was reset away by OpenCode after it lost its context |
+| `10f192d` | M3 and M4: lab extraction, README, live test, spec v0.2 | Claude, at the project owner's request |
+| `ac4fa78` | M5: dot leaders, prompts v2, spec v0.3 | Claude |
+| `b9bbc0f` | The `specs/` folder and spec v0.4 | Claude |
+| `db61962` | M6: lab templates, spec v0.5 | Claude |
+| `e4b27ac` | M7: scans flagged, spec v0.6 | Claude |
+| `a3c3860` | M8: imaging readings, spec v0.7 | Claude |
+| `cdcb1ca` | M9: nothing in silence, spec v0.8 | Claude |
+| the commit that adds this spec | M10: one file does not stop the rest, spec v0.9 | Claude |
+
+What differed from v0.1 at v0.2, all now written into the sections above:
+
+- Section 5: the `/models` check before the first document (exit 2 when the model is not served); page text compacted before it is sent; empty pages not sent; a failed lab page is listed and the other pages kept; no JSON-schema response format, a `<think>` block dropped before parsing.
+- Section 6: 127/8 in full; a host name that does not resolve is exit 3.
+- Section 7: whole-word matching on the line; a blank field counts as not given.
+- Section 12: `classify.py` and `extractors/base.py` added; tests named `test_verify.py`, `test_endpoint.py`, `test_classify.py`, `test_lab.py`.
+- Section 13: M2 split into M2a and M2b.
+
+Result at v0.2: 113 tests pass with the fake model; the live test against `qwen3.8-27b-4bit` on the Mac Studio transcribed the synthetic lab page completely, with nothing rejected, in about 13 seconds.
+
+## 17. First run on real lab pages (5 Nov 2026), v0.3
+
+The project owner ran the tool on five real lab reports from one draw, with four models (`qwen3.8-27b-4bit`, `muse-glimmer-30b-4bit`, `gemma-4-12b-qat-4bit`, `gemma-4-e2b-4bit`). Every docket had "No test results found." and every row under Rejected.
+
+Cause: the lab prints a dot leader between test name, unit and value (`WHITE BLOOD COUNT......X10-3/C.MM.. 7.20`). A name or unit with dots straight after it was never a whole word, so the check rejected rows the model had copied correctly.
+
+Changes:
+- Section 7: dot leaders treated as spacing.
+- Section 9: `lab-page-v2` (a bar graphic such as `[ * ]` is not a flag; copy names without the dots) and `classify-v2` (the patient is not the ordering physician or an address). Two of the four models had put the physician's name in the Patient column. The word-for-word check cannot catch that, because the name is printed on the page, so the Patient column needs a human look.
+
+Known and accepted:
+- On the model route: a row where the lab printed the name run into the unit with no space or dot (for example a name ending `CHO` followed at once by `MG/DL`) cannot be copied word for word and goes to Rejected.
+- The lab's results graphic (`[ * ]`, `*[ ]`, `[ ]*`) is not transcribed. Where the asterisk sits relative to the brackets is what the lab uses to mark a result outside its range. Copying it as printed, in its own column, is a candidate for a later version.
+
+Result: 119 tests pass with the fake model. The new check was also tried offline on rows taken from the page text of the five real pages, with no model involved. Spec v0.3 said it accepted "all 69 printed result rows"; that number is wrong. A check by hand against the PDF pages found 67 tests. How the 69 were counted is not known, so do not rely on that result.
+
+## 18. Status (1 Jan 2027)
+
+Scans are on neither route: they are flagged and not read (section 21).
+
+### Two routes
+
+| Route | For | State |
+|---|---|---|
+| Template | Laboratorio Clínico Plaza Caparra | Built, tested, and checked on 11 real reports (section 19). Not yet used for a visit |
+| Template | Advanced Imaging & Interventional Center | Built, tested, and checked on 2 real readings (section 19). Not yet used for a visit |
+| Model | Every other lab. Imaging with no template is listed, not transcribed | Built and tested with invented pages and a fake model. Not good enough on real reports |
+
+**Why the model route is not good enough.** A language model retypes each row. The word-for-word check catches a wrong row by dropping it, so a good reading can be lost, and it cannot notice a test the model leaves out. The first run on real reports rejected every row (section 17). M5 fixed that cause, but the route still did not serve the November 2026 visit it was built for. The live test with synthetic PDFs passed on 5 Nov 2026 with prompts v1; no later run is recorded.
+
+**What its check lets through.** On 1 Jan 2027 a stand-in gave typical wrong answers for the 133 tests of section 19, to see how many the check would stop. No real model was used.
+
+| Wrong answer | Shown in the docket |
+|---|---|
+| A limit of the range given as the result | 97% |
+| Only half of the range | 97% |
+| The test name cut to its last word | 93% |
+| The next test's result | 2% |
+| A wrong last digit | 1% |
+
+The first three pass because all those words are on the same printed line, and the check does not ask what each one is. Tests the model leaves out are not noticed either. Until this is fixed, every row from the model needs to be compared with the original.
+
+### The three gaps listed in v0.4
+
+| Gap | Template route | Model route |
+|---|---|---|
+| A page with no text, in a file that has text elsewhere, is skipped in silence | Closed: announced and listed | Closed in M9 |
+| "No test results found." when every row was rejected | Closed: says none could be read | Still there |
+| A model is always needed | Closed | Needed, by design |
+
+## 19. Templates
+
+A template reads the layout of one lab or clinic with fixed rules and no model: it copies from the PDF's own text. Labs and clinics differ, so each person who uses this tool needs templates for their own. This project will explain how to make one; that guide is not written yet.
+
+### What every template must do
+
+- Be one file in `templates/`, with a `read(path)` function, listed in `TEMPLATES`. The docket needs no other change.
+- Return a `Report` or a `Reading` (section 8), or refuse: `NotThisLab` when the document is not from its lab or clinic, so another template may try; `NotReadable` when it is, but cannot be read. A refusal gives no results and never quotes the page.
+- Copy as printed. Flag what cannot be read safely, and keep the rest. Never guess.
+- Let nothing disappear in silence. A lab template keeps every line of the page in `rows`, `flagged` or `other`. An imaging template copies each section, names it as left out, or flags it; it may drop only page furniture and courtesy sentences that it knows word for word.
+- Never copy a detail that opens other records, such as a PIN.
+- Return the patient's name as printed when the page shows it, so that mixed documents are noticed, and refuse a file with more than one patient.
+- Have an id with a version, shown in the docket. Changed reading rules get a new id.
+- Be checked by a person against real reports, outside this repo, before its readings are relied on.
+
+### Plaza Caparra (`lab-plaza-caparra-v2`)
+
+- Recognizes the lab by its printed name, then needs the column headings and a single order date. Without them it refuses.
+- Copies test name, value, unit and range, with the page, plus the lab's name. Leaves out the analyzer line.
+- Takes the patient's name from the beginning of the line under "Ordered On". It has no label there.
+- Shows what else the lab printed (section 22). Section headings, analyzers, methods and the lab's general guides to diabetes ranges and kidney stages are not shown.
+- Version 2 added the patient, the notes and the repeated pages. How a test is read did not change.
+- Takes the date printed under "Ordered On" and labels it that way. No date labeled as the collection date was found on these reports.
+- Uses the lab's bracket graphic as a hidden check: where the asterisk sits must agree with the value and range, or the line is flagged. The graphic itself is not copied, and nothing is said about whether a value is normal.
+
+**Evidence**
+
+| Real reports | Tests read | Wrong | Flagged, not read |
+|---|---|---|---|
+| 5 reports the rules were adjusted to | 67 | 0 | 0 |
+| 6 reports from another date, rules unchanged | 66 | 0 | 2 |
+
+The project owner compared all 133 readings with the PDF pages, and chose to keep the two flagged lines flagged rather than add rules for them. On 1 Jan 2027 the same 11 reports went through the docket command: 133 of 133 exact, the same 2 lines flagged, no model used. With version 2 the result was the same, and the patient was read on all 11.
+
+**Limits**
+- One lab, two dates. A layout or wording it has not met is flagged or refused.
+- This lab also prints a second heading layout, with "Order Date" and "Collection Date" in place of "Ordered On". The template refuses it.
+- Other labs print reports in almost the same frame, and this lab may appear on them as the client. The template goes by the lab's own full name, never by the look of the page.
+- Rows with no bracket graphic, or with no numeric range, have no second check.
+- It cannot read scans.
+- A full stop at the end of a test name cannot be told from the dots that follow it, so it is not copied.
+- Any document that prints this lab's name but is not one of its reports, such as a bill, is listed as "Not transcribed" with the reason and does not reach the model.
+
+### Advanced Imaging & Interventional Center (`img-aiic-v1`)
+
+- Recognizes the clinic by its logo. The name is not in the page's text; it is drawn, so the template compares the number of strokes and the place of its 36 letters.
+- Copies the impression, findings, reason for the exam ("Clinical indication" or "History") and comparison word for word, and the patient, date, exam, physician and signature as printed.
+- Names as left out: technique, diagnosis code and the usual note about the images.
+- Never copies the PIN, which opens the images, the record number or the date of birth. If one is printed where it is not expected, the reading is refused.
+- Refuses a reading with no impression, with a heading printed twice, or longer than one page.
+
+**Evidence (1 Jan 2027).** Two real readings, one page each, of different exams: every copied section matched the text from a second PDF reader word for word, nothing was flagged and no model was used. The project owner looked over the docket made from them.
+
+**Limits**
+- Two readings, and the rules were written while looking at both. A heading it has not met is flagged, not read.
+- A reading longer than one page has not been seen, so it is refused.
+- If the clinic changes its logo, the template no longer recognizes it, and the reading goes to the model route, which does not transcribe imaging.
+- An impression can leave out details that the findings have. Without `--findings`, the docket only points to the original.
+- If the page has no signature the docket says so, but it cannot tell whether a reading was later corrected.
+
+## 20. Decisions
+
+**Made by the project owner**
+1. The template comes into this repo, in a `templates/` folder, and is used automatically.
+2. Each person makes the templates for their own labs, and this project will explain how.
+3. An unsafe line is flagged and the rest of the report is kept.
+4. The date shown is "Ordered On", labeled as such. The analyzer is left out.
+5. The docket only flags scans. Decoding them is a separate process, put off until later.
+6. An imaging reading shows the impression word for word, with the exam, date, reason, comparison and who signed.
+7. The findings are optional and left out by default: with them, the docket is the same as handing over the original report.
+8. What was missing, repeated or mixed up in silence is fixed before the checks on the model's answers.
+9. The lab's guide to kidney stages is not shown, like its guide to diabetes ranges.
+10. One bad or unknown file does not stop the docket. It is listed, and the others are read.
+11. A file whose pages cannot all be read is listed as damaged, and none of it is transcribed.
+
+**Built this way; the project owner can still change them**
+1. A lab with no template goes to the model, as before. The alternative is to say "not read, see the PDF".
+2. A known lab that cannot be read does not go to the model.
+3. Unread lines are announced in Status and above the results, and quoted under Rejected.
+4. Both templates show the patient, which is needed to notice a mix-up.
+5. Without `--findings`, a line says that the findings are in the original report.
+6. Technique and diagnosis code are named but not copied.
+7. The warning about patients compares names only. Birth dates are not read for it.
+8. Different files with the same results are both kept, because only a person can say which one counts.
+9. The run still stops for a file that is not there, a file listed twice and an endpoint outside the local network, and when nothing could be read or transcribed (section 23).
+10. An unfinished docket returns 5 even if it also has scans. The alternative is a code for each mix.
+
+**Open**
+1. The model route: a check that accounts for every number on the line, and the gap left in section 18.
+2. Where a person's own templates live. Today a new one has to be added to this package's code; a folder of one's own, outside the repo, may suit other people better.
+3. The guide to making a template, and how much of the Plaza Caparra rules can be shared by other labs. The AIIC template shares almost none of them.
+4. Readings from AIIC longer than one page, and other kinds of exam, once there are real ones to look at.
+5. Two imaging readings in one PDF, or a reading printed to a new PDF, are refused. That is safe, but the original download has to be used.
+
+Comparing with earlier results stays out of scope (section 15) unless the project owner changes it.
+
+## 21. Scans
+
+**What the docket does.** It decides for each file whether it is a scan (section 5, step 4), marks it in the docket, lists it on the screen and returns exit code 4. It does not decode anything.
+
+**Why decoding is separate.** A downloaded PDF holds the characters the lab's computer wrote. A scan is a picture, so something must first guess the characters, and a wrong guess can look as good as a right one. Keeping the guessing in its own process keeps it away from the route that copies.
+
+**Evidence (1 Jan 2027).** The 11 real reports of section 19: none was called a scan, and the 133 readings are still exact. One real six-page scan: flagged, exit 4, nothing read. That scan had no hidden text, so the hidden-text check has been tried on invented pages only.
+
+**Limits**
+- A file with real text on some pages and only a picture on others is not listed as a scan. The pages that could not be read are announced instead.
+- If a scanning app prints a visible line on every page, a long file can have enough text to pass for one with a text layer.
+
+**For the process that will decode scans, not designed yet**
+- The lab's bracket graphic cannot be its main check. On the rows of the 11 real reports that have it, it catches only 25% of the ways to get one digit of a result wrong.
+- Its results must be marked as read from a scan, so that they are never taken for copied ones.
+- The confidence a recognition tool reports cannot be the only check. In a first trial on the real scan, a tool that was sure of nearly everything still misread letters in a test name and in units.
+- An argument to choose between downloads, scans and automatic was considered and left out until there is a decoder: without one it would change nothing.
+
+## 22. Missing, repeated and mixed up
+
+**Why.** On 1 Jan 2027 the real files were run mixed together, merged, damaged and renamed. The templates showed no wrong value, but some things were left out or repeated without a word while the status said "Transcribed". A docket that looks complete and is not can mislead as much as a wrong number.
+
+| What | What the docket does |
+|---|---|
+| A page not in the lab's layout, such as an imaging reading in the same PDF | Announces it in Status and above the results, and lists it under Rejected |
+| A page with no text | The same, on both routes |
+| A line among or below a lab's results that is not a test and that the template does not know | Shows it above the results, word for word, with its place |
+| The top of a lab page, which has the address and numbers | Looks only for words that give the state of the report, such as "PRELIMINARY" or "CORRECTED", and shows only that word |
+| A page that is in a lab report twice | Reads it once and lists the repeat |
+| The same file twice | Copies it once |
+| The same results in two different files | Keeps both; the second says so |
+| More than one patient in a lab file | Does not transcribe it |
+| More than one patient among the documents | Warns at the top, with each name and its documents |
+
+**When two names are one person.** Every word of the shorter name must be in the other, an initial can stand for a word, and at least two whole words must be alike. Order, accents, capitals, punctuation and a final (M) or (F) do not count. When that is not enough to be sure, the docket warns.
+
+**Evidence (1 Jan 2027).** The 11 lab reports, 2 imaging readings and the scan together: 133 of 133 readings exact, no false warning about patients or repeats, although the lab and the imaging center write the name differently. Copies of them merged or repeated in six ways that used to lose or repeat something were all announced. Two different patients have been tried on invented pages only.
+
+**Limits**
+- Two people with the same name are not noticed.
+- One person whose name is printed in very different ways is announced as two.
+- On the model route, the patient is what the model copied, so a wrong name there can cause a false warning. Comments by the lab are not looked for there, nor are repeated pages.
+
+## 23. Files that cannot be read
+
+**Why.** Until v0.8 one file could stop everything: a damaged PDF, a leftover file in a folder, or a document no template recognizes when the model was off. The other reports were fine, and there was no docket.
+
+| What | What the docket does |
+|---|---|
+| A file that is damaged, password-protected, without pages or not readable | Lists it with the reason and reads the others |
+| A damaged file that opens but lost a page, noticed because the PDF readers count a different number of pages | The same. Nothing in it is transcribed |
+| A document that needs the model, when there is no model name, the model is not served or the endpoint cannot be reached | The same, also when the model stops answering halfway |
+| A template that stops with an error of its own | The same, for the file it was reading |
+| A `~$name.pdf` in a folder, which some programs leave beside an open document | Skips it without a word, because it holds a user name and not a document. A real PDF with such a name is read |
+
+Any of the first four makes the docket unfinished: it says so at the top, and the exit code is 5. Once the cause is fixed, the same command with `--force` writes it again.
+
+A document that another run would not read either, such as a known lab in a layout the template refuses, is listed as not transcribed and does not make the docket unfinished.
+
+**What still stops the run, with no docket**
+- A file that is not there, which is probably a typing mistake, or a file listed twice.
+- No file that can be read, or nothing transcribed because the model is not available.
+- An endpoint outside the local network, when a document needs the model. This protects the records.
+
+**Evidence (1 Jan 2027).** A real folder that gave no docket before now gives one: its 6 reports from section 19 were read, 66 of 66 exact, and one from a lab with no template was listed as needing the model. The same happened with no model name and with a stand-in for an endpoint that is down. With all the real files together and a copy cut short, 133 of 133 were exact and both files that could not be read were listed. The `~$` files in that folder were skipped. No real file was called damaged by the page count. The real model has not been tried.
+
+**Limits**
+- A damaged file that still opens can lose tests without a warning, when a page loses some of its lines. In 600 damaged copies of an invented two-page report, 393 were listed as not opened and 60 lost tests and said so. Another 8 said only "Transcribed": 6 had lost tests and 2 showed a damaged test name. No wrong result was shown.
+- The PDF libraries can print technical remarks about a damaged file on the screen.
+- A script that waits for code 2 or 3 to learn that the model is not available will often get 5 instead.
