@@ -14,9 +14,9 @@ The PDFs stay the originals. The docket is their index and transcript.
   compares results, never explains, translates or converts units. A flag
   (H, L, Alto, Bajo) appears only if the lab printed it on that row.
 - Every value the model returns is checked against the page's own text. The
-  test name and the value must be on the same printed line, and so must any
-  unit, range or flag. Anything that fails is listed under **Rejected**,
-  never corrected or kept quietly.
+  test name, value, unit, range and flag must account for everything on one
+  printed line, in order, so a range limit cannot pass for the result. Anything
+  that fails is listed under **Rejected**, never corrected or kept quietly.
 - A report from a lab or clinic that has a template is read with fixed rules and
   no model. Every other document goes to the model. See **Templates**.
 - The model runs on the user's own network. The tool refuses any endpoint whose
@@ -113,7 +113,10 @@ The docket says so when something may be missing, repeated or mixed up:
   Each one is listed with the reason, and the other files are read as usual. Once it
   is fixed, run it again with `--force`.
 - **Not complete:** pages or lines that were not read, for example an X-ray reading
-  in the same PDF as a lab report. Each is listed under **Rejected**.
+  in the same PDF as a lab report, a row from the model that failed the check, or a
+  line that looks like a test and that the model did not copy. Each is listed under
+  **Rejected**. A test the model leaves out is not always noticed when its result is a
+  word, such as "Negative".
 - **Also printed by the lab:** comments and the like, and how many in the Status
   column.
 - **Not repeated:** the same file given twice is copied once. The same results in two

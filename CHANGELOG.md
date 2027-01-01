@@ -2,6 +2,19 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The check on the model's rows asks what each item is
+
+Only for documents no template recognizes. How the templates read has not changed.
+
+- A row is kept only if its name, value, unit, range and flag account for everything printed on the line, each in its own place, with the name first and the value before the range. Before, it was enough for the words to be somewhere on the line, so a range limit could pass for the result.
+- The same line is copied once. A row given twice is rejected.
+- A line that looks like a test and that the model did not copy is listed under Rejected. So is any line with columns between two copied ones.
+- Rows that were rejected and lines left out are announced in Status and above the results, like those of a template. When none could be kept, the section says "No test results could be read." and not "No test results found."
+- The check is stricter than before: a line with anything else printed on it, such as a code or a second test, is rejected and announced.
+- On invented pages, 1,022 wrong answers of 14 kinds: 726 passed the old check and none passes the new one. Of 77 correct answers, the same 71 pass; the other 6 have names printed in a way that runs into the unit. Of 77 tests left out one at a time, 75 were noticed; the other 2 have results in words and were at the edge of the table.
+- 325 tests, all on invented files. Also tried with stand-in answers on the pages of 11 real lab reports outside this repo: of 1,743 wrong answers, 1,370 passed the old check and 2 pass the new one, both a result in words swapped with its unit. Of 133 correct answers 128 pass, 2 fewer than before, because their names are printed with a gap inside. Of those 128 left out one at a time, 124 were noticed. With every answer given, 19 lines that are not tests, such as headings, were announced too. Not tried with the real model.
+- Spec v0.10 describes this, in section 24.
+
 ## One bad or unknown file no longer stops the docket
 
 - A file that is damaged, password-protected, empty or not readable is listed with the reason, and the others are read. Before, no docket was written.

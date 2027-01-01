@@ -44,7 +44,7 @@ def _client(fake):
 def test_a_row_as_printed_passes():
     assert check_row(row("Glucosa", "104", "mg/dL", "70-99", "H"), PAGE) is None
     assert check_row(row("Creatinina", "0.9", "mg/dL", "0.7-1.3"), PAGE) is None
-    assert check_row(row("Bilirrubina", "<0.5", "mg/dL"), PAGE) is None
+    assert check_row(row("Bilirrubina", "<0.5", "mg/dL", "0.1-1.2"), PAGE) is None
 
 
 def test_spanish_and_spaced_text_passes_unchanged():
@@ -53,9 +53,8 @@ def test_spanish_and_spaced_text_passes_unchanged():
 
 
 def test_range_with_en_dash_matches_a_hyphen():
-    assert check_row(row("Glucosa", "104", reference_range="70-99"), PAGE) is None
-    assert check_row(row("Glucosa", "104",
-                         reference_range="70" + EN_DASH + "99"), PAGE) is None
+    assert check_row(row("Glucosa", "104", "mg/dL", "70-99", "H"), PAGE) is None
+    assert check_row(row("Glucosa", "104", "mg/dL", "70" + EN_DASH + "99", "H"), PAGE) is None
 
 
 def test_invented_value_is_rejected():
@@ -96,7 +95,9 @@ def test_unknown_test_name_is_rejected():
 
 
 def test_blank_fields_count_as_not_given():
-    assert check_row(row("Glucosa", "104", unit="  ", flag=""), PAGE) is None
+    assert check_row(row("Creatinina", "0.9", "mg/dL", "0.7-1.3", flag=" "), PAGE) is None
+    assert check_row(row("Glucosa", "104", unit="  ", flag=""), PAGE) == (
+        'also printed on the line of "Glucosa" and not copied: "mg/dL 70-99 H"')
     assert check_row(row("Glucosa", "  "), PAGE) == 'no value for "Glucosa"'
 
 
@@ -213,7 +214,9 @@ def test_rejected_rows_reach_the_docket(make_pdf, tmp_path):
                        "reference_range": None, "flag": None}]}
     text = _docket(tmp_path, FakeModel(lab_replies=[reply]),
                    make_pdf("01-labs.pdf"))
-    assert "No test results found." in text
+    assert "No test results could be read." in text and "No test results found." not in text
+    assert "**Not complete: 3 items not read, see page 1.**" in text
+    assert "| Transcribed; 3 items not read, see page 1 |" in text
     assert ('| 01-labs.pdf | 1 | Row "Glucosa" '
             '| value "140" not on the same line as "Glucosa" |') in text
     assert "| 140 |" not in text.split("## Rejected")[0]
@@ -252,11 +255,9 @@ def test_dot_leaders_are_spacing():
                          "4.80   10.80"), LEADER_PAGE) is None
     assert check_row(row("NEUTROPHILS", "58.20", "%", "37.00   80.00"),
                      LEADER_PAGE) is None
-    assert check_row(row("NEUTROPHILS", "3.70", "x 10^3"), LEADER_PAGE) is None
-    assert check_row(row("COLOR", "AMBER"), LEADER_PAGE) is None
-    assert check_row(row("BILIRUBIN", "TRACE", "MG/DL"), LEADER_PAGE) is None
-    assert check_row(row("ESTIMATED AVERAGE GLUCOSE", "101.50", "mg/dL"),
-                     LEADER_PAGE) is None
+    assert check_row(row("NEUTROPHILS", "3.70", "x 10^3", "2.00 6.90"), LEADER_PAGE) is None
+    assert check_row(row("COLOR", "AMBER", None, "YELLOW"), LEADER_PAGE) is None
+    assert check_row(row("BILIRUBIN", "TRACE", "MG/DL", "NEGATIVE"), LEADER_PAGE) is None
 
 
 def test_the_row_must_still_be_on_its_own_line():
