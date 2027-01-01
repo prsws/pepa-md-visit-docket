@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% block steps %}
+<nav aria-label="{{ t("steps.label") }}">
+  <ol class="steps">
+    {% for step in ("choose", "working", "review", "save") %}
+    <li{% if step == "choose" %} aria-current="step"{% endif %}>{{ t("steps." + step) }}</li>
+    {% endfor %}
+  </ol>
+</nav>
+{% endblock %}
+{% block content %}
+{% if lost %}
+<p role="status">{{ t("no_run") }}</p>
+{% endif %}
+<h2>{{ t("steps.choose") }}</h2>
+<p>{{ t("choose.not_built") }}</p>
+{% if run %}
+<div id="time" role="status" hx-get="/time" hx-trigger="every 10s" hx-swap="innerMorph"></div>
+<p id="finish-note">{{ t("finish.note") }}</p>
+<button class="secondary" aria-describedby="finish-note" hx-post="/finish" hx-target="#problem">{{ t("finish") }}</button>
+<div id="problem"></div>
+{% endif %}
+{% endblock %}

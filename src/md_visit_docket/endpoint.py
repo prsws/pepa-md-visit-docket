@@ -32,7 +32,7 @@ class ModelOutputInvalid(Exception):
     """The model's reply did not fit the structure, twice."""
 
 
-def _is_local(address: str) -> bool:
+def is_local(address: str) -> bool:
     ip = ipaddress.ip_address(address.split("%")[0])
     return any(ip in network for network in LOCAL_NETWORKS)
 
@@ -50,7 +50,7 @@ def check_local(url: str, resolve=socket.getaddrinfo) -> None:
         raise EndpointUnreachable(
             f"{url}: the host name {parts.hostname} did not resolve") from None
     addresses = {info[4][0] for info in infos}
-    if not addresses or not all(_is_local(a) for a in addresses):
+    if not addresses or not all(is_local(a) for a in addresses):
         raise EndpointNotLocal(f"{url}: endpoint is not on the local network")
 
 

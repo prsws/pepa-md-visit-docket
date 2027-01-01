@@ -18,16 +18,25 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+gui = [
+    "Flask==3.1.3",
+    "waitress==3.0.2",
+]
 dev = [
+    "pepa-md-visit-docket[gui]",
     "pytest==9.2.0",
     "reportlab==5.1.0",
 ]
 
 [project.scripts]
 md-visit-docket = "md_visit_docket.cli:main"
+md-visit-docket-gui = "md_visit_docket.gui.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"md_visit_docket.gui" = ["words/*.json", "pages/*.html", "static/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
