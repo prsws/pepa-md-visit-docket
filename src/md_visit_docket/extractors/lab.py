@@ -1,6 +1,7 @@
 """LabExtractor: blood and urine lab results, one model call per page
 (spec section 5, step 7). Every row is checked against its own page before
-it is kept (spec section 7)."""
+it is kept, and lines that may be tests the model left out are listed (spec
+section 7)."""
 from dataclasses import dataclass
 
 from md_visit_docket.docket import (
@@ -12,7 +13,7 @@ from md_visit_docket.endpoint import ModelOutputInvalid
 from md_visit_docket.extractors.base import ExtractResult
 from md_visit_docket.prompts import LAB_PAGE_ID, LAB_PAGE_PROMPT, lab_page_message
 from md_visit_docket.schemas import LabPage
-from md_visit_docket.verify import check_row
+from md_visit_docket.verify import find_row, lines_left_out
 
 
 @dataclass
@@ -41,14 +42,21 @@ class LabExtractor:
                                              "model output invalid"))
                 continue
             pages_read += 1
+            lines, copied, seen = text.splitlines(), set(), set()
             for row in reply.rows:
-                reason = check_row(row, text)
+                line, reason = find_row(row, lines, copied)
+                seen.add(line)
                 if reason is None:
+                    copied.add(line)
                     rows.append(ResultRow(number, row.test_name, row.value,
                                           row.unit, row.reference_range,
                                           row.flag))
                 else:
                     rejected.append(RejectedItem(
                         doc.name, str(number), f'Row "{row.test_name}"', reason))
+            for i in lines_left_out(lines, seen - {None}):
+                rejected.append(RejectedItem(
+                    doc.name, str(number), f'Line "{" ".join(lines[i].split())}"',
+                    "the model did not copy it: it may be a test"))
         status = STATUS_TRANSCRIBED if pages_read else STATUS_MODEL_OUTPUT_INVALID
         return ExtractResult(status=status, rows=rows, rejected=rejected)

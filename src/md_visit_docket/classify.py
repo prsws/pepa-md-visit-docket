@@ -170,8 +170,8 @@ def process_with_model(doc, client) -> Processed:
     result = extractor_for(reply.doc_type).extract(doc, client)
     row.status = result.status
     notice = ""
-    if result.status == STATUS_TRANSCRIBED:  # pages not read are announced, as a template does
-        notice = _notice([item for item in result.rejected if item.what == "Page"])
+    if result.status == STATUS_TRANSCRIBED:  # what was not read is announced, as a template does
+        notice = _notice(result.rejected)
         row.status += f"; {notice}" if notice else ""
     return Processed(row, rejected + result.rejected, result.rows,
                      reply.doc_type, notice=notice)
