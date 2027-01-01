@@ -4,15 +4,8 @@ goes to the model: classification, copied fields checked word for word, then
 its extractor."""
 from dataclasses import dataclass, field
 
-from md_visit_docket.docket import (
-    NOT_READ,
-    STATUS_HIDDEN_TEXT,
-    STATUS_MODEL_OUTPUT_INVALID,
-    STATUS_NO_TEXT_LAYER,
-    STATUS_TRANSCRIBED,
-    DocumentRow,
-    RejectedItem,
-)
+from md_visit_docket.codes import TRANSCRIBED, Coded, after, not_read, reason, status, transcribed
+from md_visit_docket.docket import NOT_READ, DocumentRow, RejectedItem
 from md_visit_docket.endpoint import ModelOutputInvalid
 from md_visit_docket.extractors import extractor_for
 from md_visit_docket.extractors.lab import ResultRow
@@ -57,12 +50,8 @@ def _range(low: str, high: str) -> str:
     return f"{low} - {high}" if high else low
 
 
-def _notice(rejected) -> str:
-    if not rejected:
-        return ""
-    pages = sorted({item.page for item in rejected}, key=int)
-    return (f"{len(rejected)} item{'s' * (len(rejected) > 1)} not read, "
-            f"see page{'s' * (len(pages) > 1)} {', '.join(pages)}")
+def _pages(rejected) -> list[int]:
+    return sorted({int(item.page) for item in rejected})
 
 
 def _from_reading(doc, reading) -> Processed:
@@ -72,15 +61,14 @@ def _from_reading(doc, reading) -> Processed:
     texts = [reading.patient, reading.date_printed, reading.exam, reading.physician,
              reading.signed_by, *(p for s in reading.sections for p in s.paragraphs)]
     if not all("".join(normalize(t).split()) in page for t in texts):
-        return Processed(_row(doc, status="Not transcribed: the text copied does not match the page",
-                              patient=NOT_READ, service_date=NOT_READ, source=NOT_READ))
-    rejected = [RejectedItem(doc.name, f["page"], f["what"], f"not read: {f['reason']}")
+        return _not_read(doc, status("copy_mismatch"))
+    rejected = [RejectedItem(doc.name, f["page"], f["what"], after("not read: ", f["reason"]))
                 for f in reading.flagged]
-    notice = _notice(rejected)
-    row = _row(doc, status=STATUS_TRANSCRIBED + (f"; {notice}" if notice else ""),
+    row = _row(doc, status=transcribed(len(rejected), _pages(rejected)),
                patient=reading.patient, service_date=reading.date_printed,
                source=f"{reading.source} (from its logo)")
-    return Processed(row, rejected, [], "imaging_reading", reading.template, notice, reading)
+    return Processed(row, rejected, [], "imaging_reading", reading.template,
+                     not_read(len(rejected), _pages(rejected)), reading)
 
 
 def _from_report(doc, report) -> Processed:
@@ -93,52 +81,47 @@ def _from_report(doc, report) -> Processed:
                 or not (r["test_name"] and r["value"]):
             rejected.append(RejectedItem(
                 doc.name, r["page"], f'Row "{r["test_name"]}"',
-                "not on the printed line as the template gave it"))
+                reason("line_not_as_printed")))
             continue
         rows.append(ResultRow(int(r["page"]), r["test_name"], r["value"],
                               r["unit"], _range(r["low"], r["high"]), None))
     for f in report.flagged:
         what = f'Line "{f["printed_line"]}"' if f["printed_line"] else "Page"
         rejected.append(RejectedItem(doc.name, f["page"], what,
-                                     f"not read: {f['reason']}"))
-    notice = _notice(rejected)
+                                     after("not read: ", f["reason"])))
     page = "".join(normalize("\n".join(doc.pages)).split())
     patient = report.patient if "".join(normalize(report.patient).split()) in page else ""
-    status = STATUS_TRANSCRIBED + (f"; {notice}" if notice else "")
-    if report.notes:
-        status += f"; {len(report.notes)} note{'s' * (len(report.notes) > 1)} by the lab"
-    row = _row(doc, status=status, patient=patient or NOT_READ, source=report.lab,
+    row = _row(doc, status=transcribed(len(rejected), _pages(rejected), len(report.notes)), patient=patient or NOT_READ, source=report.lab,
                service_date=f"{report.date_printed} ({report.date_label})")
-    return Processed(row, rejected, rows, "lab_result", report.template, notice,
-                     notes=report.notes)
+    return Processed(row, rejected, rows, "lab_result", report.template,
+                     not_read(len(rejected), _pages(rejected)), notes=report.notes)
 
 
-def _not_read(doc, reason: str, unfinished: str = "") -> Processed:
-    return Processed(_row(doc, status=f"Not transcribed: {reason}", patient=NOT_READ,
-                          service_date=NOT_READ, source=NOT_READ), unfinished=unfinished)
+def _not_read(doc, why: Coded, unfinished: str = "") -> Processed:
+    """A document of which nothing is known: nobody looked."""
+    return Processed(_row(doc, status=why, patient=NOT_READ, service_date=NOT_READ,
+                          source=NOT_READ), unfinished=unfinished)
 
 
-def needs_model(doc, reason: str) -> Processed:
+def needs_model(doc, why: Coded) -> Processed:
     """A document no template recognizes, when there is no model to read it."""
-    return _not_read(doc, f"needs the model, and {reason}", NEEDS_MODEL)
+    return _not_read(doc, status("needs_model", reason=why), NEEDS_MODEL)
 
 
 def process_without_model(doc) -> Processed | None:
     """A scan, or a document a template recognizes. None: the model is needed."""
     if doc.problem:
-        return _not_read(doc, f"could not be opened ({doc.problem})", NOT_OPENED)
+        return _not_read(doc, status("not_opened", reason=doc.problem), NOT_OPENED)
     if doc.hidden_text:
-        return Processed(_row(doc, status=STATUS_HIDDEN_TEXT, patient=NOT_READ,
-                              service_date=NOT_READ, source=NOT_READ))
+        return _not_read(doc, status("scan_hidden_text"))
     if not doc.has_text_layer:
-        return Processed(_row(doc, status=STATUS_NO_TEXT_LAYER, patient=NOT_READ,
-                              service_date=NOT_READ, source=NOT_READ))
+        return _not_read(doc, status("scan_no_text"))
     try:
         report = read_with_template(doc.path)
     except NotReadable as e:
-        return _not_read(doc, str(e))
+        return _not_read(doc, status("template_refused", reason=e.reason))
     except Exception as e:  # a fault in a template must not stop the other files
-        return _not_read(doc, f"a template stopped with an error ({type(e).__name__})", NOT_OPENED)
+        return _not_read(doc, status("template_error", kind=type(e).__name__), NOT_OPENED)
     if report is None:
         return None
     return (_from_reading if isinstance(report, Reading) else _from_report)(doc, report)
@@ -157,29 +140,29 @@ def process_with_model(doc, client, asking=lambda page: None) -> Processed:
                            classify_message(doc.page_count, doc.pages[0]),
                            Classification)
     except ModelOutputInvalid:
-        row = _row(doc, status=STATUS_MODEL_OUTPUT_INVALID, patient=NOT_READ,
-                   service_date=NOT_READ, source=NOT_READ)
-        return Processed(row, [RejectedItem(doc.name, "1", "Classification",
-                                            "model output invalid")])
-    row, rejected = _row(doc, status=""), []
+        result = _not_read(doc, status("model_output_invalid"))
+        result.rejected.append(RejectedItem(doc.name, "1", "Classification",
+                                            reason("answer_invalid")))
+        return result
+    row, rejected = _row(doc, status=Coded()), []
     for reply_field, row_field, label in COPIED_FIELDS:
         value = getattr(reply, reply_field)
         if value is None or not value.strip():
             continue  # stays "(not printed)"
         if not on_page(value, doc.pages[0]):
             rejected.append(RejectedItem(doc.name, "1", f'{label} "{value}"',
-                                         "not found on page 1"))
+                                         reason("field_not_on_page")))
         elif row_field == "patient" and not labeled_as_patient(value, doc.pages[0]):
             row.patient = NOT_READ  # it may be the doctor's name
             rejected.append(RejectedItem(doc.name, "1", f'{label} "{value}"',
-                                         'not printed beside a word such as "Patient"'))
+                                         reason("patient_not_labeled")))
         else:
             setattr(row, row_field, value)
     result = extractor_for(reply.doc_type).extract(doc, client, asking)
     row.status = result.status
     notice = ""
-    if result.status == STATUS_TRANSCRIBED:  # what was not read is announced, as a template does
-        notice = _notice(result.rejected)
-        row.status += f"; {notice}" if notice else ""
+    if result.status.code == TRANSCRIBED:  # what was not read is announced, as a template does
+        row.status = transcribed(len(result.rejected), _pages(result.rejected))
+        notice = not_read(len(result.rejected), _pages(result.rejected))
     return Processed(row, rejected + result.rejected, result.rows,
                      reply.doc_type, notice=notice)

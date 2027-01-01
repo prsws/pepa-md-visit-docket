@@ -2,6 +2,7 @@
 twice, and names that may not belong to one person. Nothing here changes what
 was copied; it only says what should be looked at."""
 from md_visit_docket.classify import Processed, _row
+from md_visit_docket.codes import status, transcribed
 from md_visit_docket.docket import NOT_PRINTED, NOT_READ
 from md_visit_docket.templates.common import same_person
 
@@ -20,7 +21,7 @@ def same_file(docs) -> dict[int, Processed]:
         j = first.setdefault(doc.sha256, i)
         if j != i:
             found[i] = Processed(_row(
-                doc, status=f"Not repeated: the same file as {label(j + 1, docs[j].name)}",
+                doc, status=status("same_file", document=j + 1, name=docs[j].name),
                 patient=NOT_READ, service_date=NOT_READ, source=NOT_READ))
     return found
 
@@ -45,7 +46,8 @@ def mark_same_results(processed) -> None:
         j = first.setdefault(content, i)
         if content is not None and j != i:
             p.repeats = label(j + 1, processed[j].row.name)
-            p.row.status += f"; same results as {p.repeats}"
+            p.row.status = transcribed(**{**p.row.status.details, "document": j + 1,
+                                          "name": processed[j].row.name})
 
 
 def different_patients(processed) -> list[tuple[str, list[int]]]:

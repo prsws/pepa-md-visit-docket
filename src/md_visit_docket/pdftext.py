@@ -11,6 +11,7 @@ import pypdfium2
 import pypdfium2.raw as pdfium
 from pypdf import PdfReader
 
+from md_visit_docket.codes import Coded, reason
 from md_visit_docket.collect import InputError, Unreadable
 
 # Its remarks on a damaged file can quote the file. The docket says what matters.
@@ -33,7 +34,7 @@ class PdfDoc:
     page_count: int
     pages: list[str]  # text of each page, layout kept; index 0 is page 1
     hidden_text: bool = False  # a page is a picture with text behind it
-    problem: str = ""  # why the file could not be read; then there are no pages
+    problem: Coded = Coded()  # why the file could not be read; then there are no pages
 
     @property
     def has_text_layer(self) -> bool:
@@ -102,19 +103,19 @@ def read_pdf(path: Path) -> PdfDoc:
     try:
         data = path.read_bytes()
     except OSError:
-        raise Unreadable(path, "not readable") from None
+        raise Unreadable(path, reason("file_not_readable")) from None
     sha256 = hashlib.sha256(data).hexdigest()
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
-            raise Unreadable(path, "password-protected", sha256)
+            raise Unreadable(path, reason("file_locked"), sha256)
         page_count = len(reader.pages)
     except InputError:
         raise
     except Exception:
-        raise Unreadable(path, "not a PDF, or damaged", sha256) from None
+        raise Unreadable(path, reason("file_damaged"), sha256) from None
     if page_count == 0:
-        raise Unreadable(path, "has no pages", sha256)
+        raise Unreadable(path, reason("file_no_pages"), sha256)
     try:
         with pdfplumber.open(io.BytesIO(data), password="") as pdf:
             pages = [page.extract_text(layout=True) or "" for page in pdf.pages]
@@ -122,9 +123,9 @@ def read_pdf(path: Path) -> PdfDoc:
             drawn = len(pdf)
             hidden_text = any(_has_text_behind_picture(page) for page in pdf)
     except Exception:
-        raise Unreadable(path, "text could not be read", sha256) from None
+        raise Unreadable(path, reason("file_text_unreadable"), sha256) from None
     if not page_count == len(pages) == drawn:  # a reader skips a page it cannot find
-        raise Unreadable(path, "damaged: not all of its pages can be read", sha256)
+        raise Unreadable(path, reason("file_pages_missing"), sha256)
     return PdfDoc(
         path=path,
         name=path.name,

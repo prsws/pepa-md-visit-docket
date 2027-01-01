@@ -15,9 +15,10 @@ from md_visit_docket.classify import (
     process_with_model,
     process_without_model,
 )
+from md_visit_docket.codes import TRANSCRIBED, Coded, reason
 from md_visit_docket.collect import InputError
 from md_visit_docket.compare import different_patients, mark_same_results, same_file
-from md_visit_docket.docket import STATUS_TRANSCRIBED, Footer, Results, render
+from md_visit_docket.docket import Footer, Results, render
 from md_visit_docket.endpoint import (
     EndpointNotLocal,
     EndpointUnreachable,
@@ -37,9 +38,9 @@ class Stopped(Exception):
 
 
 # Why the documents that need the model were not read, for the docket.
-NO_MODEL = {NoModelName: "no model name was given",
-            ModelNotServed: "the one named is not served",
-            EndpointUnreachable: "it could not be reached"}
+NO_MODEL = {NoModelName: reason("model_not_named"),
+            ModelNotServed: reason("model_not_served"),
+            EndpointUnreachable: reason("model_unreachable")}
 
 # What is happening to a document.
 WAITING = "waiting"
@@ -61,7 +62,7 @@ class Progress:
     stage: str        # WAITING, READING, ASKING or DONE
     page: int = 0     # when asking: the page, or 0 for what kind of document it is
     pages: int = 0    # when asking: how many the document has
-    status: str = ""  # when done
+    status: Coded = Coded()  # when done
 
 
 @dataclass
@@ -103,7 +104,7 @@ class _Caller:
 
 
 def _transcribed(processed: Processed) -> bool:
-    return processed.row.status.startswith(STATUS_TRANSCRIBED)
+    return processed.row.status.code == TRANSCRIBED
 
 
 def _read_without_model(docs, caller) -> list[Processed | None]:

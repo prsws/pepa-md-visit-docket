@@ -5,17 +5,30 @@ import re
 import unicodedata
 from dataclasses import dataclass, field
 
+from md_visit_docket.codes import Coded
+
 
 class NotReadable(Exception):
-    """The report as a whole cannot be read. The message never quotes the page."""
+    """The report as a whole cannot be read. It is raised with a reason from
+    codes.py, which never quotes the page."""
+
+    @property
+    def reason(self) -> Coded:
+        return self.args[0]
 
 
 class NotThisLab(NotReadable):
-    """Not from this template's lab or clinic: another template may try."""
+    """Not from this template's lab or clinic: another template may try. Its
+    text never reaches the docket, so it needs no code."""
 
 
 class Unsafe(Exception):
-    """One line cannot be read safely. The message never quotes the line."""
+    """One line cannot be read safely. It is raised with a reason from codes.py,
+    which never quotes the line."""
+
+    @property
+    def reason(self) -> Coded:
+        return self.args[0]
 
 
 @dataclass

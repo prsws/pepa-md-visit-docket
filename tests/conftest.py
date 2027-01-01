@@ -12,6 +12,9 @@ from reportlab.lib.pagesizes import letter
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
+from md_visit_docket import run
+from md_visit_docket.codes import REASONS, STATUSES, TRANSCRIBED, Coded
+
 # One synthetic lab table, laid out in columns like a real report.
 LAB_ROWS = [
     ("Glucosa", "104", "mg/dL", "70-99", "H"),
@@ -86,6 +89,28 @@ def scan_with_text(lines):
         picture(pdf)
         invisible_text(pdf, lines)
     return draw
+
+
+def check_codes(documents, rejected):
+    """Every status and every reason has a code of the tables in codes.py."""
+    for doc in documents:
+        assert isinstance(doc.status, Coded), f"status with no code: {doc.status}"
+        assert doc.status.code == TRANSCRIBED or doc.status.code in STATUSES, doc.status
+        why = doc.status.details.get("reason")
+        assert why is None or isinstance(why, Coded) and why.code in REASONS, f"reason with no code: {doc.status}"
+    for item in rejected:
+        assert isinstance(item.reason, Coded) and item.reason.code in REASONS, f"reason with no code: {item.reason}"
+
+
+@pytest.fixture(autouse=True)
+def every_docket_has_codes(monkeypatch):
+    """In every test that makes a docket, whatever it is about."""
+    real = run.render
+
+    def checked(documents, footer, visit_date=None, rejected=(), *rest):
+        check_codes(documents, rejected)
+        return real(documents, footer, visit_date, rejected, *rest)
+    monkeypatch.setattr(run, "render", checked)
 
 
 @pytest.fixture

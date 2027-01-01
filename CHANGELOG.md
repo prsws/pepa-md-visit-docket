@@ -2,6 +2,17 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## A code for each status and each reason
+
+Nothing changes for whoever uses the command: the docket's text is the same.
+
+- Each of the eleven statuses and the 68 reasons has a fixed code. All of them are in the tables of the new `codes.py`, with their words.
+- What varies comes apart from the text: counts, pages, the number of another document, and words quoted from a page.
+- The program decides by the code. Before, it searched the text.
+- A new template must give its reasons from that table. The tests fail if a status or a reason has no code.
+- 414 tests, all on invented files. Everything that the earlier tests make was recorded before and after the change, and the text was the same.
+- Spec v0.14 describes this, in section 28.
+
 ## One function for the command and the web GUI
 
 Nothing changes for whoever uses the command: its docket, messages and exit codes are the same.

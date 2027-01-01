@@ -17,6 +17,7 @@ import unicodedata
 from datetime import date
 from decimal import Decimal
 
+from md_visit_docket.codes import reason
 from md_visit_docket.templates.common import (
     AMOUNT,
     NUMBER,
@@ -117,7 +118,7 @@ def check_mark(mark, value, low, high):
     """Raise Unsafe if the lab's own asterisk contradicts the value and range as read."""
     if value.upper() == low.upper() and not high and span(low) is None:
         if mark != "inside":
-            raise Unsafe("asterisk disagrees with the range")
+            raise Unsafe(reason("line_mark_disagrees"))
         return
     v, lo, hi = span(value), span(low), span(high)
     if high and lo and hi:
@@ -127,11 +128,11 @@ def check_mark(mark, value, low, high):
     else:
         return  # a range in words, or none: nothing to compare
     if v is None:
-        raise Unsafe("result is not a number but its range is")
+        raise Unsafe(reason("line_value_not_number"))
     zone = {"below": (-INF, True, rng[0], not rng[1]), "inside": rng, "above": (rng[2], not rng[3], INF, True)}[mark]
     nowhere = zone[0] == zone[2] and zone[0].is_infinite()  # nothing is above ">40"
     if nowhere or not meet(v, zone):
-        raise Unsafe("asterisk disagrees with the range")
+        raise Unsafe(reason("line_mark_disagrees"))
 
 
 # ---------------------------------------------------------------- one line
@@ -145,28 +146,28 @@ def split_tail(tail):
         mark = None
         value, _, rng = tail.strip().partition("  ")
     if re.search(r"[\[\]*]", value + rng):
-        raise Unsafe("brackets or asterisk not as expected")
+        raise Unsafe(reason("line_mark_odd"))
     parts = [p for p in re.split(r"\s{2,}", rng.strip()) if p]
     if len(parts) == 1:
         two = re.fullmatch(rf"({NUMBER})\s+({NUMBER})", parts[0])
         parts = list(two.groups()) if two else parts
     if not value:
-        raise Unsafe("no result")
+        raise Unsafe(reason("line_no_value"))
     if not ENTRY.fullmatch(value):
-        raise Unsafe("result not recognized")
+        raise Unsafe(reason("line_value_unknown"))
     dashed = len(parts) == 1 and DASHED.fullmatch(parts[0])  # one entry, copied whole as printed
     if len(parts) > 2 or not (dashed or all(ENTRY.fullmatch(p) for p in parts)):
-        raise Unsafe("range not recognized")
+        raise Unsafe(reason("line_range_unknown"))
     if len(parts) == 1 and re.fullmatch(r"[\d.,]+", parts[0]):
-        raise Unsafe("range has only one number")
+        raise Unsafe(reason("line_range_one_number"))
     if mark == "empty" and parts:
-        raise Unsafe("brackets or asterisk not as expected")
+        raise Unsafe(reason("line_mark_odd"))
     if not mark and not parts and value[0] in "<>":
-        raise Unsafe("could be a guide line, not a result")
+        raise Unsafe(reason("line_maybe_guide"))
     low, high = (parts + ["", ""])[:2]
     a, b = span(low) if low else None, span(high) if high else None
     if a and a[0] > (b or a)[2]:
-        raise Unsafe("range is upside down")
+        raise Unsafe(reason("line_range_upside_down"))
     if mark and mark != "empty":  # empty brackets go with no range, so there is nothing to compare
         check_mark(mark, value, low, high)
     return value, low, high
@@ -178,9 +179,9 @@ def split_name(text, marks, column):
     if middles:
         # The unit is the last piece. Any piece before it is a name with two dots of its own.
         if not UNIT.fullmatch(middles[-1]):
-            raise Unsafe("unit not recognized")
+            raise Unsafe(reason("line_unit_unknown"))
         if any(UNIT.fullmatch(m) for m in middles[:-1]) or any(m.group().strip() != ".." for m in marks[:-2]):
-            raise Unsafe("name and unit cannot be told apart")
+            raise Unsafe(reason("line_name_or_unit"))
         return text[:marks[-2].start()], middles[-1]
     name = text[:marks[0].start()].rstrip()
     if column and len(name) > column and UNIT.fullmatch(name[column:]):
@@ -189,7 +190,7 @@ def split_name(text, marks, column):
     if ends and name[:-len(ends[0])].endswith(" "):
         return name[:-len(ends[0])], name[-len(ends[0]):]
     if ends or name.endswith("%"):
-        raise Unsafe("name and unit cannot be told apart")
+        raise Unsafe(reason("line_name_or_unit"))
     return name, ""
 
 
@@ -207,13 +208,13 @@ def unit_column(lines):
 def split_line(text, marks, column):
     name, unit = split_name(text, marks, column)
     if not re.search(r"[^\W\d_]", name):
-        raise Unsafe("no test name")
+        raise Unsafe(reason("test_name_missing"))
     value, low, high = split_tail(text[marks[-1].end():])
     if value.isdigit() and marks[-1].group().endswith("."):
-        raise Unsafe("result touches the dots")  # "....45" could be 45 or .45
+        raise Unsafe(reason("line_value_touches_dots"))  # "....45" could be 45 or .45
     ranged = DASHED.fullmatch(low)
     if ranged and ranged["unit"] and unit and plain(ranged["unit"]) != plain(unit).replace("PER ", "/"):
-        raise Unsafe("range is in another unit")
+        raise Unsafe(reason("line_range_other_unit"))
     return dict(test_name=squash(name), value=value, unit=squash(unit), low=low, high=high)
 
 
@@ -228,7 +229,7 @@ def order_dates(lines):
                 try:
                     found[date(int(m[3]), MONTHS[m[1].upper()], int(m[2]))] = m[0]
                 except (KeyError, ValueError):
-                    raise NotReadable(f"the date under '{DATE_LABEL}' is not a real date") from None
+                    raise NotReadable(reason("report_date_not_real", label=DATE_LABEL)) from None
     return found
 
 
@@ -263,7 +264,7 @@ def read(path):
     for n, text in text_lines(path):
         pages[n].append(text)
     if not any(pages.values()):
-        raise NotReadable("no text in the file: it may be a scan")
+        raise NotReadable(reason("report_no_text"))
 
     named = {n for n, lines in pages.items() if any(plain(LAB) in plain(t) for t in lines)}
     headed = {n: next((i for i, t in enumerate(lines) if HEADINGS.search(plain(t))), None)
@@ -272,20 +273,20 @@ def read(path):
         raise NotThisLab(f"the lab's name was not found: not a {LAB} report")
     ours = [n for n in sorted(named) if headed[n] is not None]
     if not ours:
-        raise NotReadable("the column headings were not found: the layout is different")
+        raise NotReadable(reason("report_other_layout"))
     dates = [order_dates(pages[n]) for n in ours]
     if any(len(d) != 1 for d in dates) or len(set().union(*dates)) != 1:
-        raise NotReadable(f"no single date under '{DATE_LABEL}'")
+        raise NotReadable(reason("report_no_single_date", label=DATE_LABEL))
 
     (day, printed), = dates[0].items()
     report = Report(ID, printed_name(pages[ours[0]]), day.isoformat(), printed, DATE_LABEL)
     names = {n: patient_name(pages[n]) for n in ours}
     report.patient = next(filter(None, names.values()), "")
     if any(name and not same_person(name, report.patient) for name in names.values()):
-        raise NotReadable("more than one patient's name in the file")
+        raise NotReadable(reason("report_many_patients"))
 
-    def flag(page, reason, text=""):
-        report.flagged.append(dict(page=str(page), reason=reason, printed_line=text))
+    def flag(page, why, text=""):
+        report.flagged.append(dict(page=str(page), reason=why, printed_line=text))
 
     def note(page, where, text):
         report.notes.append(dict(page=str(page), where=where, text=squash(text)))
@@ -293,16 +294,16 @@ def read(path):
     seen = {}  # page: its tests, to notice a page that is there twice
     for n, lines in pages.items():
         if not lines:
-            flag(n, "no text on this page: it may be a scan")
+            flag(n, reason("page_no_text"))
             continue
         twin = next((m for m in range(1, n) if pages[m] == lines), None)
         if twin:
-            flag(n, f"the same page as page {twin}")
+            flag(n, reason("page_repeated", page=twin))
             continue
         if n not in ours:
-            flag(n, "this page is not in the layout of this lab's results")
+            flag(n, reason("page_other_layout"))
         elif report.patient and not names[n]:
-            flag(n, "the patient's name was not found on this page")
+            flag(n, reason("page_no_patient"))
         for text in lines[:headed[n]] if n in ours else []:
             for m in STATE.finditer(plain(text)):
                 note(n, "at the top of the page", m[0])
@@ -313,7 +314,7 @@ def read(path):
         for i, text in enumerate(lines):
             if not top < i < end:
                 if i != top and looks_like_a_test(text):
-                    flag(n, "outside the table of results", text)
+                    flag(n, reason("line_outside_table"), text)
                     continue
                 report.other.append((n, text))
                 if i >= end and re.search(r"[^\W_]", text) and not FAMILIAR_BELOW.fullmatch(plain(text)):
@@ -322,7 +323,7 @@ def read(path):
             marks = test_marks(text)
             if not marks:
                 if looks_like_a_test(text):
-                    flag(n, "no dots after the name", text)
+                    flag(n, reason("line_no_dots"), text)
                     last = "a line that was not read"
                 else:
                     report.other.append((n, text))
@@ -336,13 +337,13 @@ def read(path):
                     report.rows.append({**row, "page": str(n), "printed_line": text})
                     last = row["test_name"]
                 except Unsafe as e:
-                    flag(n, str(e), text)
+                    flag(n, e.reason, text)
                     last = "a line that was not read"
         seen[n] = [[r[f] for f in ("test_name", "value", "unit", "low", "high")] for r in report.rows[start:]]
         twin = next((m for m in seen if m < n and seen[m] == seen[n] != []), None)
         if twin:
             del report.rows[start:]
-            flag(n, f"the same results as page {twin}")
+            flag(n, reason("page_same_results", page=twin))
     if not report.rows and not report.flagged:
-        raise NotReadable("no tests were found")
+        raise NotReadable(reason("report_no_tests"))
     return report

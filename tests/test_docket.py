@@ -1,7 +1,7 @@
 """M1: the docket's Markdown (spec section 10)."""
+from md_visit_docket.codes import status
 from md_visit_docket.docket import (
     NOT_PRINTED,
-    STATUS_NO_TEXT_LAYER,
     DocumentRow,
     Footer,
     RejectedItem,
@@ -18,7 +18,7 @@ def _rows():
     return [
         DocumentRow(name="01-labs.pdf", pages=3, status="Transcribed",
                     sha256="a" * 64),
-        DocumentRow(name="02-scan.pdf", pages=1, status=STATUS_NO_TEXT_LAYER,
+        DocumentRow(name="02-scan.pdf", pages=1, status=status("scan_no_text"),
                     sha256="b" * 64),
     ]
 
@@ -42,7 +42,7 @@ def test_document_rows_spell_out_every_cell():
     assert (f"| 1 | 01-labs.pdf | {NOT_PRINTED} | {NOT_PRINTED} "
             f"| {NOT_PRINTED} | 3 | Transcribed |") in text
     assert (f"| 2 | 02-scan.pdf | {NOT_PRINTED} | {NOT_PRINTED} "
-            f"| {NOT_PRINTED} | 1 | {STATUS_NO_TEXT_LAYER} |") in text
+            f"| {NOT_PRINTED} | 1 | {status('scan_no_text')} |") in text
     for line in text.splitlines():
         assert "|  |" not in line
         assert "| - |" not in line
