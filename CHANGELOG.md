@@ -2,6 +2,12 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Docs — specs folder and spec v0.4
+
+- The specs moved from the top folder into `specs/`; v0.1 to v0.3 are unchanged.
+- Spec v0.4 compares v0.3 with what is built: section 18 has the status and three gaps, section 19 the lab template built outside this repo, section 20 the open decisions. It corrects v0.3's count of 69 printed rows to 67 tests.
+- No code changes. 119 tests.
+
 ## M5 — first real lab pages (written by the reviewer)
 
 - First run on real lab pages (5 Nov 2026): every row was rejected, with all four models tried. The lab joins test name, unit and value with dot leaders (`WHITE BLOOD COUNT......X10-3/C.MM..`), so a name or unit followed by dots was never a whole word. The models were not at fault.
