@@ -77,7 +77,8 @@ class ModelClient:
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.http = http or httpx.Client(
-            timeout=httpx.Timeout(600.0, connect=10.0))
+            timeout=httpx.Timeout(600.0, connect=10.0),
+            trust_env=False)  # straight to the endpoint, never through a proxy
         self.server_model: str | None = None  # as reported by the server
         self.prompt_ids: list[str] = []       # prompts actually sent
 

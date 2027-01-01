@@ -6,7 +6,9 @@ transcription of their blood and urine test results, each value cited to its
 file and page. It also copies the impression from the readings of one imaging
 center, word for word.
 
-The PDFs stay the originals. The docket is their index and transcript.
+The PDFs stay the originals. The docket is their index and transcript. The lab or
+clinic that each one came from is its "Origin"; dockets made before 1 Jan 2027 may
+call it "Source".
 
 ## What it will and will not do
 
@@ -23,7 +25,8 @@ The PDFs stay the originals. The docket is their index and transcript.
 - A report from a lab or clinic that has a template is read with fixed rules and
   no model. Every other document goes to the model. See **Templates**.
 - The model runs on the user's own network. The tool refuses any endpoint whose
-  address is not private or loopback, and makes no other network call.
+  address is not private or loopback, ignores any proxy set on the computer, and
+  makes no other network call.
 - The PDFs are opened read-only and never changed.
 - The model transcribes blood and urine lab results only. Other documents (visit
   notes, referrals, and imaging with no template) are listed with "Not
@@ -125,6 +128,11 @@ The docket says so when something may be missing, repeated or mixed up:
 - **Not repeated:** the same file given twice is copied once. The same results in two
   different files are kept in both, and the second says so. A page that is in a lab
   report twice is read once.
+- **(document 2) after a file's name:** another file has the same name. The number is
+  the one in the Documents table.
+- **(not read) and (not printed):** the first means that nobody looked, or that it could
+  not be read safely, so it may be printed. The second means that it was looked for and
+  not found.
 - **More than one patient name:** shown at the top, with the documents of each name.
   Names are compared, not birth dates, so two people with the same name are not
   noticed, and one person written in very different ways can be announced. A lab
@@ -154,7 +162,7 @@ as a scan. The pages that could not be read are announced instead.
 |---|---|
 | 0 | Docket written, no scans (some documents may be "Not transcribed", some rows "Rejected") |
 | 1 | Input problem: a file that is not there or is listed twice, no PDF found, or none that can be read. No docket written. |
-| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, or, when a document needs the model, an endpoint not on the local network. Also when nothing could be transcribed because there is no model name or the model is not served. No docket written. |
+| 2 | Usage problem: bad arguments, output not `.md`, output in a folder that does not exist, output exists without `--force`, or, when a document needs the model, an endpoint not on the local network. Also when nothing could be transcribed because there is no model name or the model is not served. No docket written. |
 | 3 | Nothing could be transcribed, because the model is needed and its endpoint is unreachable. No docket written. |
 | 4 | Docket written, and at least one file is a scan. This is not a failure: scripts that treat every code except 0 as one must allow for it. |
 | 5 | Docket written but not finished: at least one file could not be opened, or needs the model and it is not available. Each is listed on the screen, as `Not read: ` or `Needs the model: ` and its full path. Scans, if any, are listed too. |

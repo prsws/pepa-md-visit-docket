@@ -2,6 +2,16 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Small faults fixed before the web GUI
+
+- The model is reached directly. A proxy set on the computer is ignored; before, page text could go through it. Other network settings taken from the environment, such as `SSL_CERT_FILE`, are ignored too.
+- An output folder that does not exist is noticed before any file is read, with exit code 2. Before, the command failed after all the reading.
+- When two files have the same name, the document's number follows it in the headings, under Rejected and in the list of fingerprints, for example "labs.pdf (document 2)". Dockets without equal names have no numbers added.
+- A scan says "(not read)" for patient, date and origin, and so does a document for which the model's first answer was unusable twice. Before, they said "(not printed)", and nobody had looked.
+- The column "Source (as printed)" is now "Origin (as printed)", and so is its label under Rejected. Dockets already saved keep the old name.
+- 368 tests, all on invented files.
+- Spec v0.12 describes this, in section 26.
+
 ## The model's patient name needs a label
 
 Only for documents no template recognizes. How the templates read has not changed.

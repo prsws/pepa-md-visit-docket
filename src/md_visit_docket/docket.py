@@ -2,10 +2,12 @@
 import os
 import re
 import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
 from md_visit_docket.templates.common import ROLES, Reading
+from md_visit_docket.verify import normalize
 
 NOT_PRINTED = "(not printed)"
 NONE_PRINTED = "(none printed)"
@@ -35,6 +37,7 @@ class RejectedItem:
     page: str
     what: str
     reason: str
+    document: int = 0  # its number in the docket, to tell equal names apart
 
 
 @dataclass
@@ -56,6 +59,7 @@ class Results:
     reading: Reading | None = None  # an imaging study, in place of rows
     notes: list = field(default_factory=list)  # page, where, text: also printed by the lab
     repeats: str = ""   # the document with the same results, if there is one
+    document: int = 0   # its number in the docket, to tell equal names apart
 
 
 def cell(text) -> str:
@@ -71,8 +75,21 @@ def _or(value, empty: str) -> str:
     return value
 
 
-def _results_section(result: Results) -> list[str]:
-    lines = ["", f"## Results \u2014 {cell(result.name)}"]
+def _shared_names(documents) -> set[str]:
+    """The names, as they look on the page, that more than one document has."""
+    count = Counter(normalize(doc.name) for doc in documents)
+    return {name for name, times in count.items() if times > 1}
+
+
+def _told_apart(name: str, number: int, shared) -> str:
+    """The name, with the document's number only when another has the same name."""
+    if number and normalize(name) in shared:
+        return f"{cell(name)} (document {number})"
+    return cell(name)
+
+
+def _results_section(result: Results, name: str) -> list[str]:
+    lines = ["", f"## Results \u2014 {name}"]
     if result.template:
         lines += [f"Read by the lab template {result.template}, without a model.", ""]
     if result.notice:
@@ -130,9 +147,9 @@ def _quoted(paragraphs) -> list[str]:
 FINDINGS_ELSEWHERE = "The findings are in the original report and are not reprinted here."
 
 
-def _reading_section(result: Results, findings: bool) -> list[str]:
+def _reading_section(result: Results, name: str, findings: bool) -> list[str]:
     reading = result.reading
-    lines = ["", f"## Reading \u2014 {cell(result.name)}",
+    lines = ["", f"## Reading \u2014 {name}",
              f"Read by the template {result.template}, without a model.", ""]
     if result.notice:
         lines += [f"**Not complete: {result.notice}.** See Rejected, below.", ""]
@@ -187,6 +204,7 @@ def render(documents: list[DocumentRow], footer: Footer,
     patients: the names printed, each with its documents, when they do not
     look like one person's.
     unfinished: the numbers of the documents that another run may read."""
+    shared = _shared_names(documents)
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -198,7 +216,7 @@ def render(documents: list[DocumentRow], footer: Footer,
         *_patients_warning(patients),
         "## Documents",
         "| # | File | Patient (as printed) | Service date (as printed) "
-        "| Source (as printed) | Pages | Status |",
+        "| Origin (as printed) | Pages | Status |",
         "|---|------|----------------------|---------------------------"
         "|---------------------|-------|--------|",
     ]
@@ -209,12 +227,14 @@ def render(documents: list[DocumentRow], footer: Footer,
             f"| {doc.pages} | {cell(doc.status)} |"
         )
     for result in results:
-        lines += _reading_section(result, findings) if result.reading else _results_section(result)
+        name = _told_apart(result.name, result.document, shared)
+        lines += (_reading_section(result, name, findings) if result.reading
+                  else _results_section(result, name))
     lines += ["", "## Rejected"]
     if rejected:
         lines += ["| File | Page | What | Reason |", "|---|---|---|---|"]
         for item in rejected:
-            lines.append(f"| {cell(item.file)} | {cell(item.page)} "
+            lines.append(f"| {_told_apart(item.file, item.document, shared)} | {cell(item.page)} "
                          f"| {cell(item.what)} | {cell(item.reason)} |")
     else:
         lines.append("None.")
@@ -229,8 +249,8 @@ def render(documents: list[DocumentRow], footer: Footer,
         "| File | SHA-256 |",
         "|---|---|",
     ]
-    for doc in documents:
-        lines.append(f"| {cell(doc.name)} | {doc.sha256} |")
+    for number, doc in enumerate(documents, start=1):
+        lines.append(f"| {_told_apart(doc.name, number, shared)} | {doc.sha256} |")
     return "\n".join(lines) + "\n"
 
 
