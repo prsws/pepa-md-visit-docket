@@ -1,9 +1,10 @@
 """Open each PDF, check it, fingerprint it and read its text (spec section 5)."""
 import contextlib
+import ctypes
 import hashlib
 import io
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pdfplumber
@@ -23,6 +24,12 @@ TEXT_LAYER_MIN_CHARS = 40
 
 # Pictures covering at least this share of a page make it a picture of a page.
 PAGE_PICTURE_SHARE = 0.8
+# What a person can add on top of a page and write words in. A link is not one:
+# its words describe it.
+_NOTES = {pdfium.FPDF_ANNOT_TEXT, pdfium.FPDF_ANNOT_FREETEXT, pdfium.FPDF_ANNOT_STAMP, pdfium.FPDF_ANNOT_INK,
+          pdfium.FPDF_ANNOT_HIGHLIGHT, pdfium.FPDF_ANNOT_UNDERLINE, pdfium.FPDF_ANNOT_SQUIGGLY,
+          pdfium.FPDF_ANNOT_STRIKEOUT, pdfium.FPDF_ANNOT_CARET, pdfium.FPDF_ANNOT_LINE, pdfium.FPDF_ANNOT_SQUARE,
+          pdfium.FPDF_ANNOT_CIRCLE, pdfium.FPDF_ANNOT_POLYGON, pdfium.FPDF_ANNOT_POLYLINE}
 _INVISIBLE = (pdfium.FPDF_TEXTRENDERMODE_INVISIBLE, pdfium.FPDF_TEXTRENDERMODE_CLIP)
 
 
@@ -34,6 +41,8 @@ class PdfDoc:
     page_count: int
     pages: list[str]  # text of each page, layout kept; index 0 is page 1
     hidden_text: bool = False  # a page is a picture with text behind it
+    forms: dict[int, int] = field(default_factory=dict)  # page, from 1: its filled form boxes, which are in no text
+    notes: dict[int, int] = field(default_factory=dict)  # page, from 1: its notes, which are in no text either
     problem: Coded = Coded()  # why the file could not be read; then there are no pages
 
     @property
@@ -93,6 +102,44 @@ def _has_text_behind_picture(page) -> bool:
     return any(hidden(*text) for text in texts)
 
 
+def _words(ask, *about) -> str:
+    """The text that a function of the library gives, which is asked for its length first."""
+    length = ask(*about, None, 0)
+    space = ctypes.create_string_buffer(length)
+    ask(*about, ctypes.cast(space, ctypes.POINTER(pdfium.FPDF_WCHAR)), length)
+    return space.raw.decode("utf-16-le", "replace").rstrip("\0")
+
+
+def _is_filled(box, form) -> bool:
+    """Something was typed, chosen or ticked in this box of a form."""
+    tick = _words(pdfium.FPDFAnnot_GetStringValue, box, b"AS")  # only what can be ticked has it
+    if tick:
+        return tick != "Off"
+    if form:
+        return bool(_words(pdfium.FPDFAnnot_GetFormFieldValue, form, box).strip())
+    # A box left behind by a form that is not there any more.
+    return bool(_words(pdfium.FPDFAnnot_GetStringValue, box, b"V").strip())
+
+
+def _added(page) -> tuple[int, int]:
+    """How many filled boxes of a form, and how many notes with words, are on top
+    of a page. They are not part of its text. What is never shown does not count."""
+    boxes = notes = 0
+    for number in range(pdfium.FPDFPage_GetAnnotCount(page)):
+        item = pdfium.FPDFPage_GetAnnot(page, number)
+        try:
+            kind = pdfium.FPDFAnnot_GetSubtype(item)
+            if pdfium.FPDFAnnot_GetFlags(item) & pdfium.FPDF_ANNOT_FLAG_HIDDEN:
+                continue
+            if kind == pdfium.FPDF_ANNOT_WIDGET:
+                boxes += _is_filled(item, page.formenv)
+            elif kind in _NOTES:
+                notes += bool(_words(pdfium.FPDFAnnot_GetStringValue, item, b"Contents").strip())
+        finally:
+            pdfium.FPDFPage_CloseAnnot(item)
+    return boxes, notes
+
+
 def read_pdf(path: Path) -> PdfDoc:
     """Read one PDF. Raises InputError when it is not there, Unreadable when it
     cannot be read, each with a plain reason. Never writes."""
@@ -120,8 +167,16 @@ def read_pdf(path: Path) -> PdfDoc:
         with pdfplumber.open(io.BytesIO(data), password="") as pdf:
             pages = [page.extract_text(layout=True) or "" for page in pdf.pages]
         with pypdfium2.PdfDocument(data) as pdf:
+            pdf.init_forms()  # before any page is opened
             drawn = len(pdf)
-            hidden_text = any(_has_text_behind_picture(page) for page in pdf)
+            hidden_text, forms, notes = False, {}, {}
+            for number, page in enumerate(pdf, 1):
+                hidden_text = hidden_text or _has_text_behind_picture(page)
+                boxes, written = _added(page)
+                if boxes:
+                    forms[number] = boxes
+                if written:
+                    notes[number] = written
     except Exception:
         raise Unreadable(path, reason("file_text_unreadable"), sha256) from None
     if not page_count == len(pages) == drawn:  # a reader skips a page it cannot find
@@ -133,6 +188,8 @@ def read_pdf(path: Path) -> PdfDoc:
         page_count=page_count,
         pages=pages,
         hidden_text=hidden_text,
+        forms=forms,
+        notes=notes,
     )
 
 

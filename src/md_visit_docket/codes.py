@@ -100,6 +100,8 @@ REASONS = {
     "line_left_out": "the model did not copy it: it may be a test",
     # A page, on either route.
     "page_no_text": "no text on this page: it may be a scan",
+    "form_not_read": "{count} filled in and not read: use the original",
+    "note_not_read": "{count} written on top of the page and not read: use the original",
     # A report or a reading that its template refuses.
     "report_no_text": "no text in the file: it may be a scan",
     "report_other_layout": "the column headings were not found: the layout is different",
