@@ -7,9 +7,15 @@ import sys
 from pathlib import Path
 
 from md_visit_docket import __version__
-from md_visit_docket.classify import process
+from md_visit_docket.classify import process_with_model, process_without_model
 from md_visit_docket.collect import InputError, collect_inputs
-from md_visit_docket.docket import STATUS_TRANSCRIBED, Footer, render, write_docket
+from md_visit_docket.docket import (
+    STATUS_TRANSCRIBED,
+    Footer,
+    Results,
+    render,
+    write_docket,
+)
 from md_visit_docket.endpoint import (
     EndpointNotLocal,
     EndpointUnreachable,
@@ -44,8 +50,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help="model endpoint base URL (default: $PEPA_DOCKET_ENDPOINT, "
                              f"else {DEFAULT_ENDPOINT})")
     parser.add_argument("--model", metavar="NAME",
-                        help="model name as llama-swap knows it "
-                             "(default: $PEPA_DOCKET_MODEL)")
+                        help="model name as llama-swap knows it (default: "
+                             "$PEPA_DOCKET_MODEL); needed only for documents "
+                             "no lab template recognizes")
     parser.add_argument("--force", action="store_true",
                         help="allow overwriting an existing docket")
     parser.add_argument("--version", action="version",
@@ -53,7 +60,7 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _check_usage(args, environ) -> tuple[Path, str, str]:
+def _check_usage(args) -> Path:
     output = Path(args.output)
     if output.suffix.lower() != ".md":
         raise UsageError(f"{output}: the docket must be a .md file")
@@ -66,35 +73,46 @@ def _check_usage(args, environ) -> tuple[Path, str, str]:
             ) from None
     if output.exists() and not args.force:
         raise UsageError(f"{output}: already exists; add --force to replace it")
+    return output
+
+
+def _model_client(args, http, resolve, environ) -> ModelClient:
+    """Called only when a document needs the model."""
     endpoint = (args.endpoint or environ.get("PEPA_DOCKET_ENDPOINT")
                 or DEFAULT_ENDPOINT)
     model = args.model or environ.get("PEPA_DOCKET_MODEL")
     if not model:
-        raise UsageError("no model name: use --model or set PEPA_DOCKET_MODEL")
-    return output, endpoint, model
+        raise UsageError("no model name, and no lab template recognizes every "
+                         "document: use --model or set PEPA_DOCKET_MODEL")
+    check_local(endpoint, resolve)  # before any connection
+    client = ModelClient(endpoint, model, http)
+    client.check_model()
+    return client
 
 
 def run(args, now, http, resolve, environ) -> int:
-    output, endpoint, model = _check_usage(args, environ)
-    check_local(endpoint, resolve)  # before any connection
+    output = _check_usage(args)
     paths = collect_inputs(args.inputs)
     if any(p.resolve() == output.resolve() for p in paths):
         raise UsageError(f"{output}: the docket cannot be one of the inputs")
     docs = read_all(paths)
-    client = ModelClient(endpoint, model, http)
-    if any(doc.has_text_layer for doc in docs):
-        client.check_model()
-    processed = [process(doc, client) for doc in docs]
+    processed = [process_without_model(doc) for doc in docs]
+    client = None
+    if None in processed:
+        client = _model_client(args, http, resolve, environ)
+        processed = [p or process_with_model(doc, client)
+                     for p, doc in zip(processed, docs)]
     rejected = [item for p in processed for item in p.rejected]
-    called = bool(client.prompt_ids)
+    called = client is not None and bool(client.prompt_ids)
     footer = Footer(
         tool_version=__version__,
         model=(client.server_model or client.model) if called else "(not called)",
         prompts=", ".join(client.prompt_ids) if called else "(none)",
         generated_at=now.strftime("%Y-%m-%d %H:%M"),
+        templates=", ".join(dict.fromkeys(p.template for p in processed if p.template)),
     )
-    results = [(p.row.name, p.results) for p in processed
-               if p.row.status == STATUS_TRANSCRIBED]
+    results = [Results(p.row.name, p.results, p.template, p.notice)
+               for p in processed if p.row.status.startswith(STATUS_TRANSCRIBED)]
     text = render([p.row for p in processed], footer, args.visit_date,
                   rejected, results)
     write_docket(output, text)

@@ -1,0 +1,34 @@
+"""Try the templates on one report, without writing a docket:
+
+    python -m md_visit_docket.templates REPORT.pdf
+
+The screen shows only counts, pages and reasons, never names or results.
+"""
+import sys
+
+from md_visit_docket.templates import NotReadable, read_with_template
+
+
+def main(argv) -> int:
+    if len(argv) != 1:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        report = read_with_template(argv[0])
+    except NotReadable as e:
+        print(f"stopped: {e}", file=sys.stderr)
+        return 1
+    except Exception as e:  # a traceback could quote a file name or page text
+        print(f"stopped: {type(e).__name__}", file=sys.stderr)
+        return 1
+    if report is None:
+        print("stopped: no template recognizes this report", file=sys.stderr)
+        return 1
+    print(f"{report.template}: tests read: {len(report.rows)}   lines not read: {len(report.flagged)}")
+    for f in report.flagged:
+        print(f"  page {f['page']}: {f['reason']}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

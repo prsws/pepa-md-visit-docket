@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pepa-md-visit-docket"
 version = "0.1.0"
-description = "Write a Markdown docket of downloaded lab-result PDFs, transcribed word for word by a local model. Not interpreted."
+description = "Write a Markdown docket of downloaded lab-result PDFs, transcribed word for word by lab templates or a local model. Not interpreted."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11"

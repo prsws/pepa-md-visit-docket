@@ -1,6 +1,6 @@
 # pepa-md-visit-docket
 
-Reads the lab-result PDFs you downloaded for a doctor visit and writes one
+Reads the lab-result PDFs downloaded for a doctor visit and writes one
 Markdown file, the docket: a list of the documents and a word-for-word
 transcription of their blood and urine test results, each value cited to its
 file and page.
@@ -16,9 +16,11 @@ The PDFs stay the originals. The docket is their index and transcript.
   test name and the value must be on the same printed line, and so must any
   unit, range or flag. Anything that fails is listed under **Rejected**,
   never corrected or kept quietly.
-- The model runs on your own network. The tool refuses any endpoint whose
+- A report from a lab that has a template is read with fixed rules and no
+  model. Every other document goes to the model. See **Lab templates**.
+- The model runs on the user's own network. The tool refuses any endpoint whose
   address is not private or loopback, and makes no other network call.
-- Your PDFs are opened read-only and never changed.
+- The PDFs are opened read-only and never changed.
 - Version 1 transcribes blood and urine lab results only. Other documents
   (imaging, visit notes, referrals) are listed with "Not transcribed in v1".
   Scanned PDFs with no text layer are listed as "no text layer (scanned)".
@@ -35,7 +37,8 @@ python3 -m venv .venv
 ## Use
 
 Tell it which model to use, once per shell (a name the endpoint lists on
-`/v1/models`):
+`/v1/models`). This is not needed when every report comes from a lab
+that has a template:
 
 ```
 export PEPA_DOCKET_MODEL=qwen3.8-27b-4bit
@@ -54,7 +57,34 @@ Then point it at the PDFs, or at a folder of them:
 
 Files are read in the order given. A folder is read in natural filename
 order (`2-labs.pdf` before `10-xray.pdf`), skipping hidden files and
-subfolders. An existing docket is never replaced unless you add `--force`.
+subfolders. An existing docket is never replaced without `--force`.
+
+## Lab templates
+
+A template holds the rules for reading one lab's printed layout. Templates are
+in `src/md_visit_docket/templates/`, one file per lab. The docket tries them on
+every PDF that has text, so there is nothing to choose:
+
+- **A template recognizes the report:** it copies the rows, and no model is used.
+  A line it cannot read safely is left out of the results, announced beside them,
+  and listed under **Rejected** with its page and the reason.
+- **It is from a lab with a template, but the layout is different:** the report is
+  listed as "Not transcribed", with the reason. It is not passed to the model.
+- **No template recognizes it:** the model reads it, as before.
+
+Templates do not read the patient's name: that column says "(not read)". The date
+is shown with the words the lab prints beside it, for example "(Ordered On)".
+
+The only template so far is for Laboratorio Clínico Plaza Caparra
+(`lab_plaza_caparra.py`). Labs differ, so each person needs templates for their
+own. How to make one is not written yet.
+
+To try the templates on one report without writing a docket (the screen shows
+only counts, pages and reasons, never results):
+
+```
+.venv/bin/python -m md_visit_docket.templates REPORT.pdf
+```
 
 ## Exit codes
 
@@ -62,8 +92,8 @@ subfolders. An existing docket is never replaced unless you add `--force`.
 |---|---|
 | 0 | Docket written (some documents may be "Not transcribed", some rows "Rejected") |
 | 1 | Input problem: missing, unreadable, not a PDF, password-protected, no pages, listed twice, none found. No docket written. |
-| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, endpoint not on the local network, no model name, model not served. No docket written. |
-| 3 | Model endpoint unreachable. No docket written. |
+| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, or, when a document needs the model: endpoint not on the local network, no model name, model not served. No docket written. |
+| 3 | A document needs the model and its endpoint is unreachable. No docket written. |
 
 ## Tests
 

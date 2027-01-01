@@ -2,6 +2,18 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Lab templates — Plaza Caparra, used automatically
+
+- New `templates/` folder: one file per lab, fixed rules, no model. The first is `lab_plaza_caparra.py`, built and tested outside this repo; its reading rules are unchanged. `common.py` has the shared helpers.
+- The docket tries the templates on every PDF with text. Only a document that no template recognizes goes to the model, so the model name and the endpoint are checked only when one does.
+- A report from a lab with a template that cannot be read is "Not transcribed", with the reason; it is not passed to the model.
+- Lines a template cannot read are announced in the Status column and above the results, and listed under Rejected.
+- In the docket, a template's report shows the patient as "(not read)", the date with its printed label, and a range of two columns joined with a dash. The footer names the templates used.
+- Each field of a template's row must be on the printed line it came from, or the row goes to Rejected.
+- Spec v0.5 records this: the pipeline, the docket format, the rules every template must follow (section 19) and the decisions made and still open (section 20).
+- 191 tests, all on invented pages.
+- Run through the docket on the 11 real reports the project owner had checked by hand, outside this repo: all 133 readings exact, the same 2 lines flagged, no model used.
+
 ## Docs — specs folder and spec v0.4
 
 - The specs moved from the top folder into `specs/`; v0.1 to v0.3 are unchanged.
