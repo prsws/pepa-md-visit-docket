@@ -1,0 +1,16 @@
+{# What a source says, as printed; or, in the GUI's own words, why there is nothing to show. #}
+{% macro copied(value, empty="not_printed") -%}
+{%- if value is none or not value|string|trim -%}
+<em>{{ t("absent." + empty) }}</em>
+{%- elif value == "(not printed)" -%}
+<em>{{ t("absent.not_printed") }}</em>
+{%- elif value == "(not read)" -%}
+<em>{{ t("absent.not_read") }}</em>
+{%- else -%}
+<span class="copied" translate="no">{{ value }}</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro link(d) -%}
+<a href="#{{ "results" if d.status.code == "transcribed" else "document" }}-{{ d.position }}">{{ t("document", number=d.position, name=d.name) }}</a>
+{%- endmacro %}

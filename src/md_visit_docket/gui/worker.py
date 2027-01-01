@@ -13,6 +13,7 @@ import httpx
 
 from md_visit_docket.endpoint import (
     EndpointNotLocal, EndpointUnreachable, ModelClient, ModelNotServed, check_local)
+from md_visit_docket.gui.review import to_keep
 from md_visit_docket.gui.runs import READING, NoRun, Run, Runs
 from md_visit_docket.run import InputError, NoModelName, Source, Stopped, make_docket
 
@@ -118,7 +119,8 @@ class Worker:
             self._stopped(run)
             return
         self._end(run, PROBLEMS[type(result.problem)] if result.problem else None,
-                  result.text, [d.row.status for d in result.documents])
+                  result.text, result.model, result.patients,
+                  to_keep(result.documents, bool(state["findings"])))
 
     def _end(self, run, *what) -> None:
         if not run.end(self.runs.clock(), *what):

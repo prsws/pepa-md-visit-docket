@@ -72,9 +72,9 @@ subfolders and the `~$` files that some programs leave beside an open document. 
 
 ## Web GUI (being built)
 
-A version for the browser is being built in parts. Today it takes PDFs, lets the user
-put them in order, and reads them, showing how far it is. It cannot show or save the
-results yet, so the command is still the way to get a docket.
+A version for the browser is being built in parts. Today it takes PDFs, reads them, shows
+what needs attention and the results, and saves the same docket as the command. It cannot
+show a value beside its source yet, so the check against the original is done by hand.
 
 ```
 .venv/bin/md-visit-docket-gui

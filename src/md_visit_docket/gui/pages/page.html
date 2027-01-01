@@ -1,12 +1,14 @@
 {% extends "base.html" %}
 {% block content %}
 {% if lost %}
-<p role="status">{{ t("no_run") }}</p>
+<p id="lost" role="status">{{ t("no_run") }}</p>
 {% endif %}
 <div id="sending" aria-live="polite"></div>
 <div id="screen">
 {% include screen %}
 </div>
+<div id="ask" role="alert"></div>
+<div id="news" role="status" class="only-read-aloud"></div>
 {# app.js makes a line of these for each file it sends, and puts the file's name in it. #}
 <template id="line-sending"><p><strong></strong>: {{ t("sending") }}</p></template>
 <template id="line-refused"><p><span></span></p></template>

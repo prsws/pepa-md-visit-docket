@@ -22,11 +22,40 @@ document.addEventListener("htmx:after:request", function () {
 // A press that changes the screen takes its own button away. The focus then goes to the
 // new heading. What the page asks for by itself does not move it.
 document.addEventListener("htmx:after:swap", function (event) {
-  const asked = event.detail.ctx;
-  if (asked.request.method !== "GET" && document.activeElement === document.body) {
+  const button = event.detail.ctx.pressed; // htmx forgets a button that is gone
+  if (!button) return;
+  if (!button.isConnected || button.closest("#ask")) closeQuestion();
+  const back = document.querySelector("#ask [data-close]");
+  if (back) { back.focus(); return; }
+  if (document.activeElement === document.body) {
     const heading = document.querySelector("#screen h2");
     if (heading) heading.focus();
   }
+});
+
+// The question before something that cannot be undone.
+let asker = null;
+document.addEventListener("htmx:before:request", function (event) {
+  const button = event.detail.ctx.sourceElement;
+  if (button.tagName !== "BUTTON") return;
+  event.detail.ctx.pressed = button;
+  document.getElementById("news").replaceChildren();
+  if (button.closest("#ask")) return;
+  asker = button;
+  closeQuestion(); // an earlier one
+});
+function closeQuestion() {
+  document.getElementById("ask").replaceChildren();
+}
+document.addEventListener("click", function (event) {
+  if (!event.target.matches("[data-close]")) return;
+  closeQuestion();
+  if (asker && asker.isConnected) asker.focus();
+});
+
+// "Save docket" was pressed: the answer to this address is a file, so the page stays.
+document.addEventListener("docket-ready", function () {
+  location.href = "/docket";
 });
 
 // ---- Sources: dropped or picked, and sent one by one. The first one makes the run.
@@ -88,7 +117,10 @@ async function add(files) {
       place.append(now);
       const wrong = await send(file);
       if (wrong) now.replaceWith(wrong);
-      else now.remove();
+      else {
+        now.remove();
+        document.getElementById("lost")?.remove(); // there is a run again
+      }
       if (!wrong && document.getElementById("files")) {
         await htmx.ajax("GET", "/files", { target: "#files", swap: "innerMorph" });
       }

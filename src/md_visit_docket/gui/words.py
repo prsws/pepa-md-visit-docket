@@ -21,8 +21,7 @@ class Words:
         """The words for a document's status, from its code and what varies."""
         code, details = status["code"], dict(status["details"])
         if isinstance(details.get("reason"), dict):
-            reason = details["reason"]
-            details["reason"] = self(f"reason.{reason['code']}", **reason["details"])
+            details["reason"] = self.reason(details["reason"])
         words = [self(f"status.{code}", **details)]
         if details.get("items"):
             words.append(self("transcribed.not_read", count=details["items"]))
@@ -31,6 +30,9 @@ class Words:
         if code == "transcribed" and details.get("document"):
             words.append(self("transcribed.same_results", **details))
         return "; ".join(words)
+
+    def reason(self, reason: dict) -> str:
+        return self(f"reason.{reason['code']}", **reason["details"])
 
     def size(self, count: int) -> str:
         """Of a file, in the units that the Mac shows."""
