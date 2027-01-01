@@ -4,6 +4,7 @@ import datetime
 import os
 import socket
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from md_visit_docket import __version__
@@ -91,6 +92,8 @@ def _check_usage(args) -> Path:
             raise UsageError(
                 f"--visit-date {args.visit_date}: use the form YYYY-MM-DD"
             ) from None
+    if not output.parent.is_dir():
+        raise UsageError(f"{output.parent}: there is no such folder to write the docket in")
     if output.exists() and not args.force:
         raise UsageError(f"{output}: already exists; add --force to replace it")
     return output
@@ -144,7 +147,8 @@ def run(args, now, http, resolve, environ) -> int:
         processed, docs, lambda: _model_client(args, http, resolve, environ))
     mark_same_results(processed)
     patients = different_patients(processed)
-    rejected = [item for p in processed for item in p.rejected]
+    rejected = [replace(item, document=n)
+                for n, p in enumerate(processed, 1) for item in p.rejected]
     called = client is not None and bool(client.prompt_ids)
     footer = Footer(
         tool_version=__version__,
@@ -154,8 +158,8 @@ def run(args, now, http, resolve, environ) -> int:
         templates=", ".join(dict.fromkeys(p.template for p in processed if p.template)),
     )
     results = [Results(p.row.name, p.results, p.template, p.notice, p.reading,
-                       p.notes, p.repeats)
-               for p in processed if p.row.status.startswith(STATUS_TRANSCRIBED)]
+                       p.notes, p.repeats, n)
+               for n, p in enumerate(processed, 1) if p.row.status.startswith(STATUS_TRANSCRIBED)]
     text = render([p.row for p in processed], footer, args.visit_date,
                   rejected, results, args.findings, patients,
                   [n for n, p in enumerate(processed, 1) if p.unfinished])

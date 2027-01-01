@@ -67,7 +67,7 @@ def test_writes_a_docket_of_the_folder(make_pdf, fake_model, tmp_path, capsys):
     assert _run(folder, "-o", out, "--visit-date", "2026-11-12", fake=fake) == 4
     text = out.read_text()
     assert text.startswith("# Visit docket \u2014 2026-11-12\n")
-    assert ("| 1 | 2-scan.pdf | (not printed) | (not printed) | (not printed) "
+    assert ("| 1 | 2-scan.pdf | (not read) | (not read) | (not read) "
             "| 1 | Not transcribed: no text layer (scanned) |") in text
     assert ("| 2 | 10-labs.pdf | PERSONA DE PRUEBA | (not printed) "
             "| LABORATORIO CLINICO DE PRUEBA | 1 | Transcribed |") in text

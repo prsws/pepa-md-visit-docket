@@ -25,7 +25,7 @@ from md_visit_docket.verify import labeled_as_patient, normalize, on_page
 COPIED_FIELDS = (
     ("patient_name", "patient", "Patient name"),
     ("service_date", "service_date", "Service date"),
-    ("source_name", "source", "Source"),
+    ("source_name", "source", "Origin"),
 )
 
 
@@ -131,7 +131,8 @@ def process_without_model(doc) -> Processed | None:
         return Processed(_row(doc, status=STATUS_HIDDEN_TEXT, patient=NOT_READ,
                               service_date=NOT_READ, source=NOT_READ))
     if not doc.has_text_layer:
-        return Processed(_row(doc, status=STATUS_NO_TEXT_LAYER))
+        return Processed(_row(doc, status=STATUS_NO_TEXT_LAYER, patient=NOT_READ,
+                              service_date=NOT_READ, source=NOT_READ))
     try:
         report = read_with_template(doc.path)
     except NotReadable as e:
@@ -148,16 +149,16 @@ def process(doc, client) -> Processed:
 
 
 def process_with_model(doc, client) -> Processed:
-    row = _row(doc, status="")
     try:
         reply = client.ask(CLASSIFY_ID, CLASSIFY_PROMPT,
                            classify_message(doc.page_count, doc.pages[0]),
                            Classification)
     except ModelOutputInvalid:
-        row.status = STATUS_MODEL_OUTPUT_INVALID
+        row = _row(doc, status=STATUS_MODEL_OUTPUT_INVALID, patient=NOT_READ,
+                   service_date=NOT_READ, source=NOT_READ)
         return Processed(row, [RejectedItem(doc.name, "1", "Classification",
                                             "model output invalid")])
-    rejected = []
+    row, rejected = _row(doc, status=""), []
     for reply_field, row_field, label in COPIED_FIELDS:
         value = getattr(reply, reply_field)
         if value is None or not value.strip():
