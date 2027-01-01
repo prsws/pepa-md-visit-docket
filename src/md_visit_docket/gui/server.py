@@ -1,10 +1,12 @@
 """The command that starts the web GUI, `md-visit-docket-gui`."""
 import argparse
+import fcntl
 import importlib.util
 import logging
 import os
 import signal
 import socket
+import struct
 import sys
 import tempfile
 import threading
@@ -17,6 +19,7 @@ from md_visit_docket.endpoint import EndpointNotLocal, EndpointUnreachable, chec
 
 DEFAULT_PORT = 8765
 EVERYWHERE = "0.0.0.0"  # every IPv4 address of this Mac; app.py refuses who is not on the local network
+ADDRESS_OF = 0xC0206921  # macOS, SIOCGIFADDR: asks the system for the IPv4 address of a connection
 LOOK_EVERY = 30  # seconds between two looks for runs whose time is over
 
 
@@ -54,15 +57,47 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _network_address() -> str | None:
-    """The address other devices at home can use. Nothing is sent."""
+def _main_address() -> str | None:
+    """The address this Mac itself would use on the network. Nothing is sent."""
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
             probe.connect(("10.255.255.255", 9))
-            address = probe.getsockname()[0]
+            return probe.getsockname()[0]
     except OSError:
         return None
-    return address if is_local(address) and not address.startswith("127.") else None
+
+
+def _cable_and_wifi() -> list[str]:
+    """The address of each cable or Wi-Fi connection ("en0", "en7") that has one."""
+    found = []
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        for _, name in socket.if_nameindex():
+            if not name.startswith("en"):
+                continue
+            try:
+                answer = fcntl.ioctl(probe, ADDRESS_OF, struct.pack("16s16x", name.encode()))
+            except OSError:  # not connected
+                continue
+            found.append(socket.inet_ntoa(answer[20:24]))
+    return found
+
+
+def _network_addresses() -> list[str]:
+    """The addresses other devices at home can use, the main one first. A Mac can be on
+    two networks, by cable and by Wi-Fi, and a tablet may reach only one of them."""
+    try:
+        others = _cable_and_wifi()
+    except OSError:
+        others = []
+    return [a for a in dict.fromkeys([_main_address(), *others])
+            if a and is_local(a) and not a.startswith("127.")]
+
+
+def _say_where(addresses: list[str], port: int) -> None:
+    print(f"On this Mac: http://localhost:{port}")
+    for address in addresses:
+        words = "On another device at home" if address == addresses[0] else "If that one does not open there"
+        print(f"{words}: http://{address}:{port}")
 
 
 class _KindOnly(logging.Handler):
@@ -117,10 +152,7 @@ def serve(port: int, host: str, temporary: Path, model, clock) -> None:
             raise CannotStart(f"port {port} is in use or not allowed; try another with --port") from None
         worker.start()
         threading.Thread(target=_delete_old_runs, args=(runs, stopped), daemon=True).start()
-        print(f"On this Mac: http://localhost:{port}")
-        address = _network_address() if host == EVERYWHERE else None
-        if address:
-            print(f"On another device at home: http://{address}:{port}")
+        _say_where(_network_addresses() if host == EVERYWHERE else [], port)
         print("Ctrl+C stops it and deletes everything it holds.", flush=True)
         server.run()
     finally:

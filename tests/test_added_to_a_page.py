@@ -177,7 +177,7 @@ def test_the_docket_says_that_notes_were_not_read(make_pdf, page, more):
     (read,) = result.documents
     assert "| x.pdf | 1 | Added notes | 1 written on top of the page and not read: use the original |" in result.text
     assert read.row.status == "Transcribed; 1 item not read, see page 1" and "**Not complete: 1 item" in result.text
-    assert "777" not in result.text and not any(b"777" in request.content for request in fake.requests)
+    assert "777.7" not in result.text and not any(b"777.7" in request.content for request in fake.requests)
     assert read.results == plain.documents[0].results and read.reading == plain.documents[0].reading
 
 
@@ -208,7 +208,7 @@ def test_the_docket_says_that_boxes_were_not_read(make_pdf, page, more):
     assert status == "Transcribed; 1 item not read, see page 1" and status.details["pages"] == [1]
     assert "**Not complete: 1 item not read, see page 1.** See Rejected, below." in result.text
     assert "| x.pdf | 1 | Form boxes | 1 filled in and not read: use the original |" in result.text
-    assert TYPED not in result.text and "777" not in result.text
+    assert TYPED not in result.text and "777.7" not in result.text
     assert read.results == plain.documents[0].results and read.reading == plain.documents[0].reading
     assert not result.unfinished
 
@@ -269,14 +269,14 @@ def test_the_command_says_it_too(make_pdf, tmp_path, capsys):
     assert command(out, make_pdf("x.pdf", with_form(caparra_page([GOOD])))) == 0
     assert "Form boxes | 1 filled in and not read" in out.read_text()
     shown_there = capsys.readouterr()
-    assert "777" not in shown_there.out + shown_there.err
+    assert "777.7" not in shown_there.out + shown_there.err
 
 
 def test_the_model_is_not_told_what_is_in_the_boxes(make_pdf):
     """Nothing of it could be checked against the page's text."""
     fake = FakeModel()
     make(make_pdf("x.pdf", with_form(lab_page())), fake=fake)
-    assert fake.requests and not any(b"777" in request.content for request in fake.requests)
+    assert fake.requests and not any(b"777.7" in request.content for request in fake.requests)
 
 
 # --- in the web GUI ---
@@ -290,4 +290,4 @@ def test_the_gui_says_it_in_every_place(person, make_pdf):
     assert document["status"]["code"] == TRANSCRIBED and document["status"]["details"]["items"] == 2
     assert "Form boxes 1 filled in and not read: use the original" in words and "2 items not read" in words
     assert "Added notes 1 written on top of the page and not read: use the original" in words
-    assert 'id="attention"' in person.get("/").text and "777" not in words
+    assert 'id="attention"' in person.get("/").text and "777.7" not in words

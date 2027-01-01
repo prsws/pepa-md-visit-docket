@@ -493,6 +493,37 @@ def command(capsys, tmp_path, *argv, **options):
     return code, capsys.readouterr()
 
 
+@pytest.mark.parametrize("main, others, expected", [
+    ("192.168.1.20", ["192.168.1.20", "192.168.2.30"], ["192.168.1.20", "192.168.2.30"]),  # cable and Wi-Fi
+    ("192.168.2.30", ["192.168.1.20", "192.168.2.30"], ["192.168.2.30", "192.168.1.20"]),  # the main one is first
+    ("192.168.1.20", ["192.168.1.20"], ["192.168.1.20"]),
+    (None, ["192.168.1.20"], ["192.168.1.20"]),
+    ("203.0.113.7", ["169.254.1.2", "127.0.0.1", "10.0.0.5"], ["10.0.0.5"]),  # only what is on a local network
+    (None, [], []),
+])
+def test_every_address_at_home_is_shown(monkeypatch, capsys, main, others, expected):
+    monkeypatch.setattr(server, "_main_address", lambda: main)
+    monkeypatch.setattr(server, "_cable_and_wifi", lambda: others)
+    addresses = server._network_addresses()
+    assert addresses == expected
+    server._say_where(addresses, PORT)
+    words = ["On another device at home", "If that one does not open there"]
+    assert capsys.readouterr().out.splitlines() == [
+        f"On this Mac: http://{HOST}", *(f"{w}: http://{a}:{PORT}" for w, a in zip(words, expected))]
+
+
+def test_without_the_list_of_connections_the_main_address_is_shown(monkeypatch):
+    def refused():
+        raise OSError
+    monkeypatch.setattr(server, "_main_address", lambda: "192.168.1.20")
+    monkeypatch.setattr(server, "_cable_and_wifi", refused)
+    assert server._network_addresses() == ["192.168.1.20"]
+
+
+def test_each_connection_found_is_an_address_of_this_computer():
+    assert all(gui.is_own_address(a) or not server.is_local(a) for a in server._cable_and_wifi())
+
+
 def test_a_port_in_use(capsys, tmp_path):
     import socket
     before = signal.getsignal(signal.SIGINT)

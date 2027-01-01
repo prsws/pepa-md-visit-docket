@@ -75,20 +75,25 @@ subfolders and the `~$` files that some programs leave beside an open document. 
 A version for the browser is being built in parts. Today it takes PDFs, reads them, shows
 what needs attention and the results, and saves the same docket as the command. "Compare"
 shows each value beside the page it was copied from, and the user can mark whether it
-matches. The marks stay on the screen and never enter the docket. It still has to be
-tried on other devices and browsers.
+matches. The marks stay on the screen and never enter the docket. It was tried on a Mac and
+on a tablet with Chrome. It still has to be tried on a second computer, in Firefox and with
+a screen reader.
 
 ```
 .venv/bin/md-visit-docket-gui
 ```
 
-It prints the address to open on this Mac, and the one for other devices at home.
+It prints the address to open on this Mac, and the one for other devices at home. With a
+cable and Wi-Fi there are two: if the first does not open on the other device, use the second.
 Ctrl+C stops it and deletes everything it holds. `--port` changes the port, which is
 8765 otherwise. `--endpoint`, `--model` and the two variables above work as in the
 command.
 
 Each file can have up to 50 MB, and each run up to 50 files, 300 MB and 500 pages. One
 run is read at a time. The window can be closed while it is read.
+
+In Safari, Tab goes past the buttons unless Option is held, or "Press Tab to highlight each
+item on a webpage" is on in its Settings, under Advanced.
 
 - There is no login and no encryption. Anyone on the same network can open it while it
   runs, so on a public network anyone there can. One browser cannot open what
