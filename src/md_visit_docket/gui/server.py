@@ -8,6 +8,7 @@ import socket
 import sys
 import tempfile
 import threading
+import time
 from pathlib import Path
 
 from md_visit_docket import __version__
@@ -83,16 +84,17 @@ def _stop(*_):
     raise SystemExit(0)
 
 
-def serve(port: int, host: str, temporary: Path) -> None:
+def serve(port: int, host: str, temporary: Path, model, clock) -> None:
     """Listen until it is told to stop, and delete everything then."""
     import waitress
 
     from md_visit_docket.gui.app import MOST_BYTES, create_app
     from md_visit_docket.gui.runs import AlreadyRunning, NotDeleted, NotPrivate, Runs
+    from md_visit_docket.gui.worker import Worker
 
     signals = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)  # Ctrl+C, a request to stop, a closed terminal
     try:
-        runs = Runs(temporary)
+        runs = Runs(temporary, clock)
     except AlreadyRunning:
         raise CannotStart("it is already running on this Mac") from None
     except NotPrivate as e:
@@ -102,17 +104,18 @@ def serve(port: int, host: str, temporary: Path) -> None:
         raise CannotStart(f"{e}: what an earlier run left here could not be deleted. Delete it by hand") from None
     except OSError as e:
         raise CannotStart(f"its temporary folder cannot be used: {type(e).__name__}") from None
-    stopped, before = threading.Event(), {}
+    stopped, before, worker = threading.Event(), {}, Worker(runs, model)
     try:
         before = {number: signal.signal(number, _stop) for number in signals}
         logger = logging.getLogger("waitress")
         logger.handlers, logger.propagate = [_KindOnly(logging.WARNING)], False
         try:
             server = waitress.create_server(
-                create_app(runs, port), host=host, port=port, ident=None, threads=8,
-                max_request_body_size=MOST_BYTES)
+                create_app(runs, port, worker), host=host, port=port, ident=None, threads=8,
+                max_request_body_size=MOST_BYTES + 10_000_000)  # so that the application refuses it first
         except OSError:
             raise CannotStart(f"port {port} is in use or not allowed; try another with --port") from None
+        worker.start()
         threading.Thread(target=_delete_old_runs, args=(runs, stopped), daemon=True).start()
         print(f"On this Mac: http://localhost:{port}")
         address = _network_address() if host == EVERYWHERE else None
@@ -124,15 +127,18 @@ def serve(port: int, host: str, temporary: Path) -> None:
         for number in signals:  # a second Ctrl+C must not interrupt the deletion
             signal.signal(number, signal.SIG_IGN)
         stopped.set()
+        worker.leave()
         try:
             runs.close()
         except NotDeleted as e:
             raise CannotClean(f"{e}: not everything here could be deleted. Delete it by hand") from None
+        worker.wait(5)  # a page being read; an answer of the model is not waited for
         for number, handler in before.items():
             signal.signal(number, handler)
 
 
-def main(argv=None, environ=None, resolve=socket.getaddrinfo, host=EVERYWHERE, temporary=None) -> int:
+def main(argv=None, environ=None, resolve=socket.getaddrinfo, host=EVERYWHERE, temporary=None,
+         http=None, clock=time.time) -> int:
     args = build_parser().parse_args(argv)
     environ = os.environ if environ is None else environ
     missing = [name for name in ("flask", "waitress") if importlib.util.find_spec(name) is None]
@@ -148,8 +154,10 @@ def main(argv=None, environ=None, resolve=socket.getaddrinfo, host=EVERYWHERE, t
         return 2
     except EndpointUnreachable:
         pass  # the model may be off now; documents with a template do not need it
+    from md_visit_docket.gui.worker import Model
+    model = Model(endpoint, args.model or environ.get("PEPA_DOCKET_MODEL"), http, resolve)
     try:
-        serve(args.port, host, Path(temporary or tempfile.gettempdir()))
+        serve(args.port, host, Path(temporary or tempfile.gettempdir()), model, clock)
     except (CannotStart, CannotClean) as e:
         print(f"md-visit-docket-gui: {e}", file=sys.stderr)
         return 1

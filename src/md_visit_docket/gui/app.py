@@ -1,22 +1,30 @@
 """The web application: who may ask, what every answer carries, and the pages."""
+import datetime
 import functools
 import ipaddress
+import re
 import socket
+import sqlite3
 import subprocess
 import sys
 import time
 
-from flask import Flask, abort, make_response, render_template, request
+from flask import Flask, Response, abort, make_response, render_template, request
 from jinja2 import StrictUndefined
 from werkzeug.exceptions import HTTPException, NotFound
 
 from md_visit_docket.endpoint import is_local
-from md_visit_docket.gui.runs import NoRun, WARNING, Runs
+from md_visit_docket.gui.runs import (
+    CHOOSING, FORMATS, MOST_FILE_BYTES, MOST_FILES, MOST_PAGES, MOST_RUN_BYTES, MOST_RUNS, REVIEW, WARNING,
+    NoRun, Refused, Runs, TooManyRuns, check_file)
 from md_visit_docket.gui.words import Words
+from md_visit_docket.gui.worker import Worker, is_disk_full
+from md_visit_docket.pdftext import count_pages
 
 COOKIE = "md-visit-docket-run"
+PROBE = "md-visit-docket-cookies"  # set by the page, to know that the browser keeps cookies
 COOKIE_LIFE = 24 * 60 * 60  # longer than a run without use, so that a long one can be found again
-MOST_BYTES = 64 * 1024  # of a request; nothing is uploaded yet
+MOST_BYTES = MOST_FILE_BYTES + 1_000_000  # of a request: a file and what goes around it
 
 HEADERS = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -105,7 +113,20 @@ def give_key(response, key: str):
     return response
 
 
-def create_app(runs: Runs, port: int, words: Words | None = None) -> Flask:
+def _options() -> tuple[str | None, bool]:
+    """The visit date and whether to include the findings, as sent."""
+    date = request.form.get("visit_date", "")
+    if date:
+        try:
+            if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", date):
+                raise ValueError
+            datetime.date.fromisoformat(date)
+        except ValueError:
+            raise Refused("refused.date") from None
+    return date or None, "findings" in request.form
+
+
+def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None) -> Flask:
     app = _App(__name__, template_folder="pages")
     app.config["MAX_CONTENT_LENGTH"] = MOST_BYTES
     app.jinja_env.undefined = StrictUndefined
@@ -115,6 +136,32 @@ def create_app(runs: Runs, port: int, words: Words | None = None) -> Flask:
 
     def current_run():
         return runs.open(request.cookies.get(COOKIE))
+
+    def message(words_to_say: str, code: int) -> Response:
+        """An error, in the form that whoever asked can show."""
+        if "text/plain" in request.headers.get("Accept", ""):  # app.js, when it sends a file
+            return Response(words_to_say, code, content_type="text/plain; charset=utf-8")
+        piece = "HX-Request" in request.headers
+        response = make_response(render_template("error_piece.html" if piece else "error.html",
+                                                 message=words_to_say), code)
+        if piece:  # in its own place, so that it never replaces what is on the screen
+            response.headers.update({"HX-Retarget": "#problem", "HX-Reswap": "innerHTML"})
+        return response
+
+    def screen_of(run) -> dict:
+        """What the templates need to show a run, or the first page when there is none."""
+        state = run.state if run else {"stage": CHOOSING, "visit_date": None, "findings": 0, "problem": None}
+        documents = run.documents if run else []
+        screen = {CHOOSING: "choose.html", REVIEW: "ended.html"}.get(state["stage"], "working.html")
+        return dict(screen=screen, run=run, state=state, documents=documents, bytes=sum(d["bytes"] for d in documents),
+                    formats=", ".join(f[1:].upper() for f in FORMATS), accept=",".join(FORMATS),
+                    limits=dict(files=MOST_FILES, file=MOST_FILE_BYTES // 1_000_000, run=MOST_RUN_BYTES // 1_000_000,
+                                pages=MOST_PAGES),
+                    another=bool(run) and worker.busy_with_another(run), oob=False)
+
+    def show(run):
+        context = screen_of(run)
+        return render_template(context["screen"], **context)
 
     def start_again(response):
         """An open page loads itself again, and shows what there is now."""
@@ -143,12 +190,22 @@ def create_app(runs: Runs, port: int, words: Words | None = None) -> Flask:
     @app.errorhandler(HTTPException)
     def show_error(error):
         key = f"error.{error.code}"
-        response = error.get_response()
-        response.data = render_template(
-            "error_piece.html" if "HX-Request" in request.headers else "error.html",
-            message=words(key if key in words.all else "error.other"))
-        response.content_type = "text/html; charset=utf-8"
-        return response
+        return message(words(key if key in words.all else "error.other"), error.code)
+
+    @app.errorhandler(Refused)
+    def refused(error):
+        return message(words(error.key, **error.values), 422)
+
+    @app.errorhandler(TooManyRuns)
+    def too_many_runs(error):
+        return message(words("refused.too_many_runs", limit=MOST_RUNS), 422)
+
+    @app.errorhandler(OSError)
+    @app.errorhandler(sqlite3.Error)
+    def disk_full(error):
+        if not is_disk_full(error):
+            raise error
+        return message(words("refused.disk_full"), 507)
 
     @app.errorhandler(NoRun)
     def not_found(error):
@@ -161,10 +218,96 @@ def create_app(runs: Runs, port: int, words: Words | None = None) -> Flask:
         if run:
             run.used(runs.clock())
         lost = run is None and COOKIE in request.cookies
-        response = make_response(render_template("choose.html", run=run, lost=lost))
+        response = make_response(render_template("page.html", lost=lost, **screen_of(run)))
         if lost:
             response.delete_cookie(COOKIE, httponly=True, samesite="Strict")
+        response.set_cookie(PROBE, "1", httponly=True, samesite="Strict")
         return response
+
+    @app.get("/screen")
+    def screen():
+        """What an open page asks by itself while a run is read. It is not use."""
+        return show(run_or_not_found())
+
+    # --- choosing ---
+
+    def file_name() -> str:
+        return request.form.get("name", "").rpartition("/")[2] or abort(400)
+
+    def check_cookies():
+        if COOKIE not in request.cookies and PROBE not in request.cookies:
+            raise Refused("refused.cookies")
+
+    @app.post("/files/check")
+    def check_new_file():
+        """Asked before a file is sent, so that one that cannot be taken is not."""
+        name, size = file_name(), request.form.get("size", type=int)
+        if size is None:
+            abort(400)
+        check_cookies()
+        check_file(name, size)
+        if COOKIE in request.cookies:
+            run_or_not_found().check_room(name, size)
+        return "", 204
+
+    @app.post("/files")
+    def new_file():
+        """The first one makes the run."""
+        name, sent = file_name(), request.files.get("file") or abort(400)
+        check_cookies()
+        if COOKIE in request.cookies:
+            run_or_not_found().add(name, sent.save, runs.clock())
+            return "", 204
+        check_file(name, 0)
+        key, run = runs.create()
+        try:
+            run.add(name, sent.save, runs.clock())
+        except BaseException:
+            runs.delete(run)
+            raise
+        return give_key(make_response("", 204), key)
+
+    def list_of(run):
+        """The list, and the other parts of the page that change with it."""
+        return render_template("files_changed.html", **{**screen_of(run), "oob": True})
+
+    @app.get("/files")
+    def files():
+        return list_of(run_or_not_found())
+
+    @app.post("/files/<int:number>/<any(up, down, remove):what>")
+    def change_list(number, what):
+        run = run_or_not_found()
+        if what == "remove":
+            run.remove(number, runs.clock())
+        else:
+            run.move(number, -1 if what == "up" else 1, runs.clock())
+        return list_of(run)
+
+    @app.get("/model")
+    def model():
+        return render_template("model.html", model=worker.model.state(), name=worker.model.name)
+
+    # --- reading ---
+
+    @app.post("/read")
+    def read():
+        """"Read the documents", and "Run again" after that."""
+        run, options = run_or_not_found(), None
+        if run.stage == CHOOSING:
+            options = _options()
+            pages = sum(count_pages(run.copy_of(d)) for d in run.documents)
+            if pages > MOST_PAGES:
+                raise Refused("refused.too_many_pages", pages=pages, limit=MOST_PAGES)
+        run.wait_to_be_read(runs.clock(), options)
+        worker.put(run)
+        return show(run)
+
+    @app.post("/cancel")
+    def cancel():
+        run = run_or_not_found()
+        run.cancel(runs.clock())
+        return show(run)
 
     @app.get("/time")
     def time_left():
@@ -179,7 +322,11 @@ def create_app(runs: Runs, port: int, words: Words | None = None) -> Flask:
 
     @app.post("/finish")
     def finish():
-        runs.delete(run_or_not_found())
+        """While a document is read, it works as "Cancel" first."""
+        run = run_or_not_found()
+        if not run.cancel(runs.clock(), finish=True):
+            return show(run)
+        runs.delete(run)
         response = start_again(make_response(""))
         response.delete_cookie(COOKIE, httponly=True, samesite="Strict")
         return response

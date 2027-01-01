@@ -20,7 +20,7 @@ class Unreadable(InputError):
 def natural_key(name: str):
     """Sort key: case-insensitive, with digit runs compared as numbers."""
     parts = re.split(r"(\d+)", name.casefold())
-    return [int(p) if p.isdigit() else p for p in parts]
+    return [int(p) if p.isdecimal() else p for p in parts]
 
 
 def _is_lock_file(path: Path) -> bool:

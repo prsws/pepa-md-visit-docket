@@ -14,10 +14,10 @@
 <body>
   <header class="container">
     <h1>{{ t("title") }}</h1>
-    {% block steps %}{% endblock %}
   </header>
   <main class="container">
     <p id="not-answering" role="alert" hidden>{{ t("not_answering") }}</p>
+    <div id="problem"></div>
     {% block content %}{% endblock %}
   </main>
 </body>

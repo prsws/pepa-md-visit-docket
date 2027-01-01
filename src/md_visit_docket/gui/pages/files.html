@@ -1,0 +1,29 @@
+{% if documents %}
+<p role="status">{{ t("files.count", count=documents|length, size=t.size(bytes)) }}</p>
+<div class="wide">
+<table>
+  <thead>
+    <tr>
+      <th scope="col">{{ t("files.number") }}</th>
+      <th scope="col">{{ t("files.name") }}</th>
+      <th scope="col">{{ t("files.size") }}</th>
+      <th scope="col">{{ t("files.change") }}</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in documents %}
+    <tr id="file-{{ d.id }}">
+      <td>{{ d.position }}</td>
+      <td class="name">{{ d.name }}</td>
+      <td>{{ t.size(d.bytes) }}</td>
+      <td>
+        {% for what in ("up", "down", "remove") %}
+        <button id="{{ what }}-{{ d.id }}" class="secondary outline" aria-label="{{ t("files." + what + "_which", number=d.position, name=d.name) }}" hx-post="/files/{{ d.id }}/{{ what }}" hx-target="#files" hx-swap="innerMorph">{{ t("files." + what) }}</button>
+        {% endfor %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

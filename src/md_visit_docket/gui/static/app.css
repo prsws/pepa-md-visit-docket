@@ -1,4 +1,8 @@
 /* Only what Pico does not do. No color here says anything about a result. */
-nav .steps { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0; margin: 0; }
-nav .steps li { padding: 0; list-style: none; }
-nav .steps li[aria-current] { font-weight: bold; text-decoration: underline; text-underline-offset: 0.3em; }
+nav ol.steps { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0; margin: 0 0 1.5rem; }
+nav ol.steps li { padding: 0; list-style: none; }
+nav ol.steps li[aria-current] { font-weight: bold; text-decoration: underline; text-underline-offset: 0.3em; }
+#drop { border: 2px dashed currentColor; border-radius: 0.5rem; padding: 1rem; margin-bottom: 1rem; }
+.wide { overflow-x: auto; }
+.wide button { padding: 0.25rem 0.75rem; margin: 0 0.25rem 0.25rem 0; }
+.name { overflow-wrap: anywhere; }
