@@ -19,7 +19,7 @@ from md_visit_docket.extractors.lab import ResultRow
 from md_visit_docket.prompts import CLASSIFY_ID, CLASSIFY_PROMPT, classify_message
 from md_visit_docket.schemas import Classification
 from md_visit_docket.templates import NotReadable, Reading, read_with_template
-from md_visit_docket.verify import normalize, on_page
+from md_visit_docket.verify import labeled_as_patient, normalize, on_page
 
 # (field in the model's reply, field in the Documents row, label in Rejected)
 COPIED_FIELDS = (
@@ -162,11 +162,15 @@ def process_with_model(doc, client) -> Processed:
         value = getattr(reply, reply_field)
         if value is None or not value.strip():
             continue  # stays "(not printed)"
-        if on_page(value, doc.pages[0]):
-            setattr(row, row_field, value)
-        else:
+        if not on_page(value, doc.pages[0]):
             rejected.append(RejectedItem(doc.name, "1", f'{label} "{value}"',
                                          "not found on page 1"))
+        elif row_field == "patient" and not labeled_as_patient(value, doc.pages[0]):
+            row.patient = NOT_READ  # it may be the doctor's name
+            rejected.append(RejectedItem(doc.name, "1", f'{label} "{value}"',
+                                         'not printed beside a word such as "Patient"'))
+        else:
+            setattr(row, row_field, value)
     result = extractor_for(reply.doc_type).extract(doc, client)
     row.status = result.status
     notice = ""

@@ -49,6 +49,43 @@ def _given(value: str | None) -> str | None:
     return value
 
 
+# ---------------------------------------------------------------- the patient
+# Another name on the page, such as the doctor's, is printed there too. Only
+# what is printed beside a name says whose it is.
+
+_PATIENT = (r"(?:patient(?:'?s)?(?:\s+(?:full\s+)?name)?|name\s+of\s+(?:the\s+)?patient"
+            r"|(?:nombre\s+(?:del?\s+)?)?paciente)")
+_PATIENT_BEFORE = re.compile(rf"(?:^|\s{{2,}}|[|:;,.)])\s*{_PATIENT}[\s:.|-]*[\s:.|]$", re.IGNORECASE)
+# The next column must be a title too, or the name is beside this one and not
+# under it. The text of a barcode may come between the two.
+_PATIENT_TITLE = re.compile(
+    rf"(?:(?<=\s\s)|^|(?<=^\s)){_PATIENT}\s*(?::?\s*$|\s{{2,}}"
+    r"(?:(?=\S*[\d*])\S+\s{2,})?(?=(?:patient|paciente|birth|born|d\.?o\.?b|sex|gender|age|date"
+    r"|id\b|mrn|record|number|phone|room|physician|doctor|fecha|nacimiento|edad|g[eé]nero|n[uú]m"
+    r"|m[eé]dico|tel)))", re.IGNORECASE)
+_NOT_A_NAME = re.compile(r"\d|\b(?:patient|paciente|name|nombre|number|n[uú]mero|id|sexo?|date|birthdate|fecha)\b",
+                         re.IGNORECASE)
+_NAME_ENDS = re.compile(r"\s*$|\s{2,}|\s*[|;:(]|\s+[^\W\d_]+\s?:")
+
+
+def labeled_as_patient(name: str, page_text: str) -> bool:
+    """True when the name is printed right after a word such as "Patient" or
+    "Paciente", or right under one that is a column title, and is not cut short."""
+    lines = [unicodedata.normalize("NFC", l).expandtabs() for l in page_text.splitlines() if l.strip()]
+    words = r"\s+".join(re.escape(w) for w in unicodedata.normalize("NFC", name).split())
+    if not words or _NOT_A_NAME.search(name):
+        return False
+    for above, line in zip(["", *lines], lines):
+        for found in re.finditer(rf"(?<![^\s:.|]){words}", line):
+            if not _NAME_ENDS.match(line, found.end()):
+                continue
+            if _PATIENT_BEFORE.search(line[:found.start()]):
+                return True
+            if any(abs(title.start() - found.start()) <= 2 for title in _PATIENT_TITLE.finditer(above)):
+                return True
+    return False
+
+
 # ---------------------------------------------------------------- lab rows
 # A printed line is cut into columns: a dot leader or three spaces or more is
 # a gap, kept as a tab. What each item is matters, not only that it is there.

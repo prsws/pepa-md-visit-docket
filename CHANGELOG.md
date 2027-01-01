@@ -2,6 +2,18 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The model's patient name needs a label
+
+Only for documents no template recognizes. How the templates read has not changed.
+
+- The patient's name is shown only when it is printed right after a word such as "Patient" or "Paciente", or right under one used as a column title. Otherwise the docket says "(not read)", and the name is listed under Rejected with the reason.
+- A name that is not shown is not used for the warning about more than one patient.
+- Why: the stricter checks were tried with a real model (`qwen3.8-27b-4bit`) on real reports outside this repo. On 11 lab reports, with their template set aside, 126 of 133 answers were shown and right, none was known to be wrong, and the other 7 were announced. One more row, on a line the template flags, was shown and not checked. But on 10 of the 11 the model gave another name from the page as the patient, and the check let it through because it was printed there. On one report from a lab with no template, the whole docket matched the PDF, checked by hand.
+- A name that is right but has no such word beside it, or is followed by other words, is not shown either.
+- With this rule the model was asked again for the patient on the same 12 reports: it gave a wrong name on 10 again, and none is shown. Of the 2 right ones, the one on the report with no template is shown, after the rule was adjusted to that layout, and the other is not, because that lab prints no label beside the name. On the first pages of the 12, no other text would be accepted as the patient.
+- 357 tests, all on invented files.
+- Spec v0.11 describes this, in section 25.
+
 ## The check on the model's rows asks what each item is
 
 Only for documents no template recognizes. How the templates read has not changed.
