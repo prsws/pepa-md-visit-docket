@@ -37,7 +37,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="md-visit-docket",
         description=(
-            "Read downloaded lab-result PDFs and write one Markdown docket. "
+            "Read downloaded PDFs of results and write one Markdown docket. "
             "Values are copied word for word and never interpreted."
         ),
     )
@@ -53,7 +53,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--model", metavar="NAME",
                         help="model name as llama-swap knows it (default: "
                              "$PEPA_DOCKET_MODEL); needed only for documents "
-                             "no lab template recognizes")
+                             "no template recognizes")
+    parser.add_argument("--findings", action="store_true",
+                        help="also reprint the findings of imaging readings "
+                             "(default: only the impression)")
     parser.add_argument("--force", action="store_true",
                         help="allow overwriting an existing docket")
     parser.add_argument("--version", action="version",
@@ -83,7 +86,7 @@ def _model_client(args, http, resolve, environ) -> ModelClient:
                 or DEFAULT_ENDPOINT)
     model = args.model or environ.get("PEPA_DOCKET_MODEL")
     if not model:
-        raise UsageError("no model name, and no lab template recognizes every "
+        raise UsageError("no model name, and no template recognizes every "
                          "document: use --model or set PEPA_DOCKET_MODEL")
     check_local(endpoint, resolve)  # before any connection
     client = ModelClient(endpoint, model, http)
@@ -112,10 +115,10 @@ def run(args, now, http, resolve, environ) -> int:
         generated_at=now.strftime("%Y-%m-%d %H:%M"),
         templates=", ".join(dict.fromkeys(p.template for p in processed if p.template)),
     )
-    results = [Results(p.row.name, p.results, p.template, p.notice)
+    results = [Results(p.row.name, p.results, p.template, p.notice, p.reading)
                for p in processed if p.row.status.startswith(STATUS_TRANSCRIBED)]
     text = render([p.row for p in processed], footer, args.visit_date,
-                  rejected, results)
+                  rejected, results, args.findings)
     write_docket(output, text)
     print(f"Docket written: {output} ({len(docs)} documents, "
           f"{len(rejected)} rejected)")

@@ -39,7 +39,7 @@ class PdfDoc:
         return self.hidden_text or not self.has_text_layer
 
 
-def _place(item) -> tuple:
+def place(item) -> tuple:
     """Left, bottom, right, top on the page, also for an item inside a group
     that has its own scale or position."""
     place, group = item.get_bounds(), item.container
@@ -69,10 +69,10 @@ def _has_text_behind_picture(page) -> bool:
     pictures, texts = [], []
     for order, item in enumerate(page.get_objects(max_depth=5)):
         if item.type == pdfium.FPDF_PAGEOBJ_IMAGE:
-            pictures.append((order, _place(item), item))
+            pictures.append((order, place(item), item))
         elif item.type == pdfium.FPDF_PAGEOBJ_TEXT:
             mode = pdfium.FPDFTextObj_GetTextRenderMode(item)
-            texts.append((order, _place(item), mode))
+            texts.append((order, place(item), mode))
     covered = sum(max(0, min(r, right) - max(l, left)) * max(0, min(t, top) - max(b, bottom))
                   for _, (l, b, r, t), _ in pictures)
     if covered < PAGE_PICTURE_SHARE * (right - left) * (top - bottom):

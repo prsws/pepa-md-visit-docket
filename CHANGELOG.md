@@ -2,6 +2,17 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Imaging readings — the AIIC template
+
+- New template `img_aiic.py` for the readings of Advanced Imaging & Interventional Center. It reads the impression, findings, reason for the exam and comparison word for word, and the exam, date, patient, physician and signature as printed. No model is used.
+- The clinic's name is only drawn in the logo, not written in the text, so the template knows the clinic by the shapes of those letters.
+- The docket has a new kind of section, "Reading", with the impression. The findings are reprinted only with the new `--findings` option; without it, the docket says they are in the original report. Each text copied must be in the page's own text, or nothing is shown.
+- The PIN that opens the images, the record number and the date of birth are never copied. If one is printed where it is not expected, the reading is not transcribed.
+- Announced, not copied: an unknown heading, text after the signature, and a note longer than the usual one. A missing signature is announced too. Technique, diagnosis code and the usual note are listed as printed but not copied.
+- Not transcribed: a reading with no impression, with a heading printed twice, or longer than one page.
+- Spec v0.7 records this (sections 8, 10 and 19).
+- 243 tests, all on invented pages. Run on two real one-page readings, outside this repo: every copied section matched a second PDF reader word for word.
+
 ## Scans are flagged for a separate step
 
 - New exit code 4: the docket was written, and at least one file is a scan. Before, this was 0.

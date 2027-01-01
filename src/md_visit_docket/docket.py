@@ -1,8 +1,11 @@
 """Write the docket as Markdown (spec section 10)."""
 import os
+import re
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from md_visit_docket.templates.common import ROLES, Reading
 
 NOT_PRINTED = "(not printed)"
 NONE_PRINTED = "(none printed)"
@@ -50,6 +53,7 @@ class Results:
     rows: list
     template: str = ""  # id of the template that read it; empty for the model
     notice: str = ""    # what was not read, shown beside the results
+    reading: Reading | None = None  # an imaging study, in place of rows
 
 
 def cell(text) -> str:
@@ -87,11 +91,59 @@ def _results_section(result: Results) -> list[str]:
     return lines
 
 
+def _quoted(paragraphs) -> list[str]:
+    """Paragraphs as a Markdown quote that shows exactly the printed text."""
+    lines, expected = [], None
+    for text in paragraphs:
+        text = re.sub(r"([\\`*_\[\]])", r"\\\1", text)
+        text = re.sub(r"<(?=[A-Za-z/!?])", r"\\<", text)
+        text = re.sub(r"^([#>+-])(?=\s|$|#)", r"\\\1", text)
+        number = re.match(r"(\d+)([.)])(?=\s|$)", text)
+        if number:  # Markdown counts by itself: let it only when it gets the same number
+            if expected is not None and int(number[1]) != expected:
+                text = f"{number[1]}\\{text[number.end(1):]}"
+            expected = int(number[1]) + 1
+        else:
+            expected = None
+        lines += [">", f"> {text}"] if lines else [f"> {text}"]
+    return lines
+
+
+FINDINGS_ELSEWHERE = "The findings are in the original report and are not reprinted here."
+
+
+def _reading_section(result: Results, findings: bool) -> list[str]:
+    reading = result.reading
+    lines = ["", f"## Reading \u2014 {cell(result.name)}",
+             f"Read by the template {result.template}, without a model.", ""]
+    if result.notice:
+        lines += [f"**Not complete: {result.notice}.** See Rejected, below.", ""]
+    lines += [f"- Exam: {cell(reading.exam)}", f"- Date: {cell(reading.date_printed)}",
+              f"- Physician: {cell(reading.physician)}",
+              f"- Signed by: {cell(_or(reading.signed_by, NOT_PRINTED))}"]
+    for role in ROLES:
+        printed = [s for s in reading.sections if s.role == role]
+        if role == "Findings" and printed and not findings:
+            lines += ["", FINDINGS_ELSEWHERE]
+            continue
+        for s in printed:
+            same = s.heading.upper() == role.upper()
+            lines += ["", f"### {role}" + ("" if same else f" (printed as {cell(s.heading)})"), "",
+                      *_quoted(s.paragraphs)]
+        if not printed:
+            flagged = any(f["what"].upper() == f"SECTION {role.upper()}" for f in reading.flagged)
+            lines += ["", f"### {role}", "", NOT_READ if flagged else NOT_PRINTED]
+    if reading.left_out:
+        lines += ["", f"Printed but not copied: {', '.join(reading.left_out)}."]
+    return lines
+
+
 def render(documents: list[DocumentRow], footer: Footer,
            visit_date: str | None = None,
            rejected: list[RejectedItem] = (),
-           results: list[Results] = ()) -> str:
-    """results: one Results for each transcribed document, in document order."""
+           results: list[Results] = (), findings: bool = False) -> str:
+    """results: one Results for each transcribed document, in document order.
+    findings: reprint the findings of imaging readings, not only the impression."""
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -112,7 +164,7 @@ def render(documents: list[DocumentRow], footer: Footer,
             f"| {doc.pages} | {cell(doc.status)} |"
         )
     for result in results:
-        lines += _results_section(result)
+        lines += _reading_section(result, findings) if result.reading else _results_section(result)
     lines += ["", "## Rejected"]
     if rejected:
         lines += ["| File | Page | What | Reason |", "|---|---|---|---|"]
