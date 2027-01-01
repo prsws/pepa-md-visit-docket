@@ -1,4 +1,4 @@
-{% from "macros.html" import copied, link %}
+{% from "macros.html" import check, copied, link %}
 {% if news|default(false) %}
 <div id="news" hx-swap-oob="innerHTML">{{ t("review.ended") }}</div>
 {% endif %}
@@ -29,7 +29,11 @@
       <td>{{ copied(d.service_date) }}</td>
       <td>{{ copied(d.origin) }}</td>
       <td>{{ copied(d.page_count) }}</td>
-      <td>{{ t.status(d.status) }}</td>
+      <td>{{ t.status(d.status) }}
+        {% for item in d.copied if d.status.code != "transcribed" %}
+        <br>{{ check(item, back_to) }}
+        {% endfor %}
+      </td>
       {% else %}
       <td class="name">{{ d.name }}</td>
       {% for _ in range(4) %}
@@ -44,6 +48,9 @@
 </div>
 {% if not state.problem %}
 <h3>{{ t("review.results") }}</h3>
+{% if counts.count %}
+<p>{{ t.checked(counts) }}. {{ t("review.compare") }}</p>
+{% endif %}
 {% for d in documents if d.status.code == "transcribed" %}
 {% include "results.html" %}
 {% else %}

@@ -73,8 +73,10 @@ subfolders and the `~$` files that some programs leave beside an open document. 
 ## Web GUI (being built)
 
 A version for the browser is being built in parts. Today it takes PDFs, reads them, shows
-what needs attention and the results, and saves the same docket as the command. It cannot
-show a value beside its source yet, so the check against the original is done by hand.
+what needs attention and the results, and saves the same docket as the command. "Compare"
+shows each value beside the page it was copied from, and the user can mark whether it
+matches. The marks stay on the screen and never enter the docket. It still has to be
+tried on other devices and browsers.
 
 ```
 .venv/bin/md-visit-docket-gui
@@ -91,6 +93,8 @@ run is read at a time. The window can be closed while it is read.
 - There is no login and no encryption. Anyone on the same network can open it while it
   runs, so on a public network anyone there can. One browser cannot open what
   another one started.
+- Compare shows the whole page of a source, with any private details printed on it, such
+  as a PIN or a date of birth, on whatever device is being used.
 - The router must not forward a port to it.
 - It keeps its files in a private temporary folder, and deletes them on "Finish", after
   two hours without use, and when it stops or starts. Deleting does not overwrite the

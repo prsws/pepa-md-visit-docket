@@ -1,3 +1,3 @@
-<p>{{ t("ask." + what) }}</p>
+<p>{% if not saved %}{{ t("ask.not_saved") }} {% endif %}{{ t("ask." + what) }}{% if marks %} {{ t("ask.marks", count=marks) }}{% endif %}</p>
 <button class="secondary" hx-post="/{{ what }}" hx-vals='{"sure": "1"}' hx-target="#screen">{{ t("ask." + what + "_yes") }}</button>
 <button data-close>{{ t("ask.no") }}</button>

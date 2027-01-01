@@ -27,9 +27,13 @@ document.addEventListener("htmx:after:swap", function (event) {
   if (!button.isConnected || button.closest("#ask")) closeQuestion();
   const back = document.querySelector("#ask [data-close]");
   if (back) { back.focus(); return; }
-  if (document.activeElement === document.body) {
-    const heading = document.querySelector("#screen h2");
-    if (heading) heading.focus();
+  const now = document.activeElement;
+  const part = now.disabled && now.closest("section[aria-labelledby]");
+  if (part) { // "Next" at the last item: to the heading of its part of the page
+    document.getElementById(part.getAttribute("aria-labelledby")).focus();
+  } else if (now === document.body) {
+    const place = document.querySelector("#screen [data-return]") || document.querySelector("#screen h2");
+    if (place) place.focus();
   }
 });
 
@@ -52,6 +56,11 @@ document.addEventListener("click", function (event) {
   closeQuestion();
   if (asker && asker.isConnected) asker.focus();
 });
+
+// A page of a source that could not be drawn. Such an event does not go up the page.
+document.addEventListener("error", function (event) {
+  if (event.target.matches?.(".frame img")) document.getElementById("not-drawn").hidden = false;
+}, true);
 
 // "Save docket" was pressed: the answer to this address is a file, so the page stays.
 document.addEventListener("docket-ready", function () {

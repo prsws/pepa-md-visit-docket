@@ -34,6 +34,11 @@ class Words:
     def reason(self, reason: dict) -> str:
         return self(f"reason.{reason['code']}", **reason["details"])
 
+    def checked(self, counts: dict) -> str:
+        """For example, "12 of 30 checked, 1 does not match"."""
+        words = self("checked", **counts)
+        return words + ", " + self("checked.wrong", count=counts["wrong"]) if counts["wrong"] else words
+
     def size(self, count: int) -> str:
         """Of a file, in the units that the Mac shows."""
         if count < 1_000_000:

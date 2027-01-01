@@ -2,6 +2,16 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI puts each value beside its source
+
+- "Compare" shows an item and the whole page it was copied from, side by side, in three sizes. "Previous" and "Next" go through the document.
+- Each item can be marked "Matches the source" or "Does not match". The marks never enter the docket, and are deleted with the run.
+- Before saving, the GUI says how many were checked and names the ones that do not match.
+- "Run again" and "Change the sources" ask first when marks would be lost.
+- Found, and not fixed yet: text typed in the form fields of a PDF is not read, in the command or in the GUI, and nothing says so.
+- 659 tests, all on invented files. Not tried yet: another device, Safari, Firefox, a tablet or a real document.
+- Spec v0.18 describes this, in section 32.
+
 ## The web GUI shows and saves the results
 
 It can now do the whole job, from the files to the docket. Comparing each value with its source, side by side, is still to come.

@@ -148,6 +148,20 @@ def count_pages(path: Path) -> int:
         return 0
 
 
+def draw_page(path: Path, number: int, pixels: int):
+    """A page, from 1, as a picture with this many pixels on its longer side. With
+    what was typed in the fields of a form, which the library leaves out unless
+    told. None when there is no such page. It uses pypdfium2."""
+    with pypdfium2.PdfDocument(path) as pdf:
+        pdf.init_forms()  # before any page is opened
+        if not 1 <= number <= len(pdf):
+            return None
+        page = pdf[number - 1]
+        # Half a pixel less, because the size is rounded up.
+        drawn = page.render(scale=(pixels - 0.5) / max(page.get_size()))
+        return drawn.to_pil().convert("RGB").copy()  # its own memory, not the library's
+
+
 def read_all(paths: list[Path], names: list[str] | None = None,
              opening=lambda number: contextlib.nullcontext()) -> list[PdfDoc]:
     """Read every input. A file that cannot be read is kept with its problem, so
