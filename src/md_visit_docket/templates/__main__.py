@@ -33,6 +33,8 @@ def main(argv) -> int:
         print(f"{report.template}: sections read: {len(report.sections)}   items not read: {len(report.flagged)}")
     else:
         print(f"{report.template}: tests read: {len(report.rows)}   lines not read: {len(report.flagged)}")
+        if report.notes:
+            print(f"  also printed by the lab, not shown here: {len(report.notes)} lines")
     for f in report.flagged:
         print(f"  page {f['page']}: {f['reason']}")
     return 0

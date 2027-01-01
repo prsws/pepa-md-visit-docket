@@ -29,8 +29,10 @@ class LabExtractor:
     def extract(self, doc, client) -> ExtractResult:
         rows, rejected, pages_read = [], [], 0
         for number, text in enumerate(doc.pages, start=1):
-            if not text.strip():
-                continue  # an empty page: nothing to ask about
+            if not text.strip():  # nothing to ask about, but it must not go unnoticed
+                rejected.append(RejectedItem(doc.name, str(number), "Page",
+                                             "no text on this page: it may be a scan"))
+                continue
             try:
                 reply = client.ask(LAB_PAGE_ID, LAB_PAGE_PROMPT,
                                    lab_page_message(number, text), LabPage)

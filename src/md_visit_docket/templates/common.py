@@ -28,6 +28,8 @@ class Report:
     rows: list = field(default_factory=list)     # test_name, value, unit, low, high, page, printed_line
     flagged: list = field(default_factory=list)  # page, reason, printed_line
     other: list = field(default_factory=list)    # (page, text) of lines that are not tests
+    patient: str = ""                            # as printed; empty when it was not found
+    notes: list = field(default_factory=list)    # page, where, text: what else the lab printed
 
 
 @dataclass
@@ -60,6 +62,26 @@ def plain(text):
     """Capitals without accents, for recognizing fixed words. Never used for what is copied."""
     text = unicodedata.normalize("NFKD", text)
     return squash("".join(c for c in text if not unicodedata.combining(c))).upper()
+
+
+def same_person(a, b):
+    """Whether two printed names can be the same person's: every word of the shorter
+    name is in the other, an initial standing for a word, with two whole words alike.
+    Order, accents, capitals, punctuation and a final (M) or (F) do not count."""
+    a, b = (re.findall(r"\w+", re.sub(r"\((?:M|F)\)\s*$", "", plain(name))) for name in (a, b))
+    alike = 0
+    for word in list(a):
+        if word in b:
+            a.remove(word)
+            b.remove(word)
+            alike += len(word) > 1
+    short, long = sorted((a, b), key=len)
+    for word in short:
+        match = next((w for w in long if w[0] == word[0] and 1 in (len(w), len(word))), None)
+        if match is None:
+            return False
+        long.remove(match)
+    return alike >= 2
 
 
 # ---------------------------------------------------------------- dotted lines

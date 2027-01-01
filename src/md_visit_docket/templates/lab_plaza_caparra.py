@@ -1,14 +1,16 @@
 """Template for one lab: Laboratorio Clínico Plaza Caparra. Fixed rules, no model, no guessing.
 
-read(path) returns a Report: the lab, the order date and the rows (name, value,
-unit, range), copied as printed. It raises NotThisLab when the lab's name is not
+read(path) returns a Report: the lab, the patient, the order date and the rows
+(name, value, unit, range), copied as printed. It raises NotThisLab when the lab's name is not
 there, and NotReadable when the file is a scan, the layout is different, or there
-is no single order date. Either way it gives no rows.
+is no single order date or more than one patient. Either way it gives no rows.
 
 A line that looks like a test but cannot be read safely is left out of the rows
 and put in `flagged`, with its page and the reason. Whoever shows the rows must
-show that too, or the list looks complete when it is not. Lines that are not
-tests are kept in `other`, so nothing is dropped in silence.
+show that too, or the list looks complete when it is not. So is a whole page that
+is not in this layout, or that repeats another. Lines that are not tests are kept
+in `other`; those this template does not know, such as a comment about the sample,
+are in `notes` too, to be shown.
 """
 import re
 import unicodedata
@@ -26,11 +28,12 @@ from md_visit_docket.templates.common import (
     Unsafe,
     leaders,
     plain,
+    same_person,
     squash,
     text_lines,
 )
 
-ID = "lab-plaza-caparra-v1"  # shown in the docket; changed rules get a new id
+ID = "lab-plaza-caparra-v2"  # shown in the docket; changed rules get a new id
 LAB = "Laboratorio Clínico Plaza Caparra"
 LAB_PRINTED = re.compile(r"Laboratorio\s+Cl[ií]nico\s+Plaza\s+Caparra(?:,?\s+Inc\b\.?)?", re.I)
 DATE_LABEL = "Ordered On"  # when the lab entered the order; the page does not say when the sample was taken
@@ -38,6 +41,25 @@ GUIDES = {"DIABETIC", "PREDIABETES", "NORMAL VALUE"}  # printed with dots like a
 
 HEADINGS = re.compile(r"\bTEST\b.*\bUNITS\b.*\bRESULTS\b.*\bNORMAL\s+RANGE\b")
 FOOTER = re.compile(r"\s*TEST\s+PERFORMED\s+BY\b")
+# The patient's name has no label: it begins the line under "Ordered On".
+PATIENT = re.compile(r"\s*([^\W\d_][^\d,]*,\s?[^\W\d_][^\d,]*?)(?=\s{2,}|\s*$)")
+
+# Lines that are not tests and that the docket need not show. Anything else is a note.
+SECTION = (r"(?:CHEMISTRY|HEMATOLOGY|(?:AUTOMATED )?DIFFERENTIAL|(?:CHEMISTRY )?LIPID PANEL|THYROID|URINALYSIS"
+           r"|URINE ANALYSIS|MICROSCOPIC(?: ANALYSIS)?|SEROLOGY|COAGULATION|QUIMICA SANGUINEA|HEMATOLOGIA)")
+ANALYZER = r"(?:BY )?(?:DIMENSION|MINDRAY|SIEMENS)(?: EXL)?[ -]?\d*"
+FAMILIAR = re.compile(
+    rf"{SECTION}(?: {ANALYZER})?|(?:HEMATOLOGY )?ERYTHROCYTE SEDIMENTATION RATE|WESTERGREN METHOD"
+    r"|BY [A-Z]+(?: INHIBITION)? IMMUNOASSAY(?: METHOD| \(THIRD GENERATION \(?TSH\)*)?"
+    r"|REFERENCE RANGE FOR SUGGESTED DIAGNOSIS"
+    r"|EAG REFERS TO YOUR AVERAGE BLOOD GLUCOSE LEVELS FOR THE PAST \d+ TO \d+ DAYS\.?"
+    # the lab's general guide to kidney stages
+    r"|ALBUMINURIA CATEGORIES IN CKD, ALBUMININ/CREATININE RATIO \(ACR\)|STAGE ACR|A\d \(NORMAL OR MILD\) < ?\d+ NORMAL"
+    r"|A\d \(MODERATE\) \d+ ?- ?\d+ MICROALBUMINURIA|A\d \(SEVERE\) > ?\d+ MACROALBUMINURIA")
+FAMILIAR_BELOW = re.compile(r"TEST [A-Z]+ BY\b.*|PRINTED\b.*|ORIGINAL")
+# Above the table there are addresses and numbers, so only these words are looked for and shown.
+STATE = re.compile(r"\b(?:PRELIMINARY|PARTIAL|PENDING|CORRECTED|AMENDED|REVISED|CANCELL?ED|PRELIMINAR|PARCIAL"
+                   r"|PENDIENTE|CORREGIDO|ENMENDADO|REVISADO|CANCELADO)\b")
 DAY = re.compile(r"\b([A-Z]{3})\s*(\d{1,2})\s*,\s*(\d{4})\b", re.I)
 MONTHS = {m: n for names in ("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC",
                              "ENE FEB MAR ABR MAY JUN JUL AGO SEP OCT NOV DIC")
@@ -210,6 +232,14 @@ def order_dates(lines):
     return found
 
 
+def patient_name(lines):
+    for label, below in zip(lines, lines[1:]):
+        m = PATIENT.match(below) if DATE_LABEL.upper() in plain(label) else None
+        if m:
+            return squash(m[1])
+    return ""
+
+
 def printed_name(lines):
     found = (LAB_PRINTED.search(unicodedata.normalize("NFC", text)) for text in lines)
     return next((squash(m[0]) for m in found if m), LAB)
@@ -249,14 +279,34 @@ def read(path):
 
     (day, printed), = dates[0].items()
     report = Report(ID, printed_name(pages[ours[0]]), day.isoformat(), printed, DATE_LABEL)
+    names = {n: patient_name(pages[n]) for n in ours}
+    report.patient = next(filter(None, names.values()), "")
+    if any(name and not same_person(name, report.patient) for name in names.values()):
+        raise NotReadable("more than one patient's name in the file")
 
     def flag(page, reason, text=""):
         report.flagged.append(dict(page=str(page), reason=reason, printed_line=text))
 
+    def note(page, where, text):
+        report.notes.append(dict(page=str(page), where=where, text=squash(text)))
+
+    seen = {}  # page: its tests, to notice a page that is there twice
     for n, lines in pages.items():
         if not lines:
             flag(n, "no text on this page: it may be a scan")
             continue
+        twin = next((m for m in range(1, n) if pages[m] == lines), None)
+        if twin:
+            flag(n, f"the same page as page {twin}")
+            continue
+        if n not in ours:
+            flag(n, "this page is not in the layout of this lab's results")
+        elif report.patient and not names[n]:
+            flag(n, "the patient's name was not found on this page")
+        for text in lines[:headed[n]] if n in ours else []:
+            for m in STATE.finditer(plain(text)):
+                note(n, "at the top of the page", m[0])
+        start, last = len(report.rows), ""
         top = headed[n] if n in ours else len(lines)
         end = next((i for i in range(top, len(lines)) if FOOTER.match(plain(lines[i]))), len(lines))
         column = unit_column(lines[top + 1:end])
@@ -264,23 +314,35 @@ def read(path):
             if not top < i < end:
                 if i != top and looks_like_a_test(text):
                     flag(n, "outside the table of results", text)
-                else:
-                    report.other.append((n, text))
+                    continue
+                report.other.append((n, text))
+                if i >= end and re.search(r"[^\W_]", text) and not FAMILIAR_BELOW.fullmatch(plain(text)):
+                    note(n, "below the results", text)
                 continue
             marks = test_marks(text)
             if not marks:
                 if looks_like_a_test(text):
                     flag(n, "no dots after the name", text)
+                    last = "a line that was not read"
                 else:
                     report.other.append((n, text))
+                    if re.search(r"[^\W_]", text) and not FAMILIAR.fullmatch(plain(text)):
+                        note(n, f"after {last}" if last else "before the first test", text)
             elif plain(text[:marks[0].start()]) in GUIDES and not re.search(r"[\[\]*]", text):
                 report.other.append((n, text))
             else:
                 try:
                     row = split_line(text, marks, column)
                     report.rows.append({**row, "page": str(n), "printed_line": text})
+                    last = row["test_name"]
                 except Unsafe as e:
                     flag(n, str(e), text)
+                    last = "a line that was not read"
+        seen[n] = [[r[f] for f in ("test_name", "value", "unit", "low", "high")] for r in report.rows[start:]]
+        twin = next((m for m in seen if m < n and seen[m] == seen[n] != []), None)
+        if twin:
+            del report.rows[start:]
+            flag(n, f"the same results as page {twin}")
     if not report.rows and not report.flagged:
         raise NotReadable("no tests were found")
     return report
