@@ -29,6 +29,10 @@ COPIED_FIELDS = (
 )
 
 
+NOT_OPENED = "Not read"
+NEEDS_MODEL = "Needs the model"
+
+
 @dataclass
 class Processed:
     row: DocumentRow
@@ -40,11 +44,12 @@ class Processed:
     reading: Reading | None = None  # an imaging study
     notes: list = field(default_factory=list)  # what else the lab printed
     repeats: str = ""   # the document with the same results
+    unfinished: str = ""  # NOT_OPENED or NEEDS_MODEL: another run may read it
 
 
 def _row(doc, **fields) -> DocumentRow:
-    return DocumentRow(name=doc.name, pages=doc.page_count,
-                       sha256=doc.sha256, **fields)
+    return DocumentRow(name=doc.name, pages=doc.page_count or NOT_READ,
+                       sha256=doc.sha256 or NOT_READ, **fields)
 
 
 def _range(low: str, high: str) -> str:
@@ -108,8 +113,20 @@ def _from_report(doc, report) -> Processed:
                      notes=report.notes)
 
 
+def _not_read(doc, reason: str, unfinished: str = "") -> Processed:
+    return Processed(_row(doc, status=f"Not transcribed: {reason}", patient=NOT_READ,
+                          service_date=NOT_READ, source=NOT_READ), unfinished=unfinished)
+
+
+def needs_model(doc, reason: str) -> Processed:
+    """A document no template recognizes, when there is no model to read it."""
+    return _not_read(doc, f"needs the model, and {reason}", NEEDS_MODEL)
+
+
 def process_without_model(doc) -> Processed | None:
     """A scan, or a document a template recognizes. None: the model is needed."""
+    if doc.problem:
+        return _not_read(doc, f"could not be opened ({doc.problem})", NOT_OPENED)
     if doc.hidden_text:
         return Processed(_row(doc, status=STATUS_HIDDEN_TEXT, patient=NOT_READ,
                               service_date=NOT_READ, source=NOT_READ))
@@ -118,8 +135,9 @@ def process_without_model(doc) -> Processed | None:
     try:
         report = read_with_template(doc.path)
     except NotReadable as e:
-        return Processed(_row(doc, status=f"Not transcribed: {e}", patient=NOT_READ,
-                              service_date=NOT_READ, source=NOT_READ))
+        return _not_read(doc, str(e))
+    except Exception as e:  # a fault in a template must not stop the other files
+        return _not_read(doc, f"a template stopped with an error ({type(e).__name__})", NOT_OPENED)
     if report is None:
         return None
     return (_from_reading if isinstance(report, Reading) else _from_report)(doc, report)

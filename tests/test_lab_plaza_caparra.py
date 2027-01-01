@@ -387,10 +387,11 @@ def test_only_the_other_document_goes_to_the_model(make_pdf, tmp_path):
     assert "Model: fake-model-1" in text and "Templates: lab-plaza-caparra-v2" in text
 
 
-def test_the_model_is_still_required_for_other_documents(make_pdf, tmp_path, capsys):
+def test_a_document_that_needs_a_missing_model_does_not_cost_the_others(make_pdf, tmp_path, capsys):
     known, other = make_pdf("1.pdf", caparra_page([GOOD])), make_pdf("2.pdf")
     code, text, fake = docket(tmp_path, known, other)
-    assert (code, text, fake.requests) == (2, "", [])
+    assert code == 5 and fake.requests == [] and "| HEMOGLOBIN | 14.10 |" in text
+    assert "| (not read) | 1 | Not transcribed: needs the model, and no model name was given |" in text
     assert "no model name" in capsys.readouterr().err
 
 

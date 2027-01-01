@@ -1,6 +1,7 @@
 """Open each PDF, check it, fingerprint it and read its text (spec section 5)."""
 import hashlib
 import io
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -9,7 +10,10 @@ import pypdfium2
 import pypdfium2.raw as pdfium
 from pypdf import PdfReader
 
-from md_visit_docket.collect import InputError
+from md_visit_docket.collect import InputError, Unreadable
+
+# Its remarks on a damaged file can quote the file. The docket says what matters.
+logging.getLogger("pypdf").setLevel(logging.CRITICAL)
 
 # Fewer non-whitespace characters than this in the whole document means the
 # PDF has no text layer (a scan). Spec section 5, step 4.
@@ -28,6 +32,7 @@ class PdfDoc:
     page_count: int
     pages: list[str]  # text of each page, layout kept; index 0 is page 1
     hidden_text: bool = False  # a page is a picture with text behind it
+    problem: str = ""  # why the file could not be read; then there are no pages
 
     @property
     def has_text_layer(self) -> bool:
@@ -36,7 +41,7 @@ class PdfDoc:
 
     @property
     def is_scan(self) -> bool:
-        return self.hidden_text or not self.has_text_layer
+        return not self.problem and (self.hidden_text or not self.has_text_layer)
 
 
 def place(item) -> tuple:
@@ -87,7 +92,8 @@ def _has_text_behind_picture(page) -> bool:
 
 
 def read_pdf(path: Path) -> PdfDoc:
-    """Read one PDF. Raises InputError with a plain reason. Never writes."""
+    """Read one PDF. Raises InputError when it is not there, Unreadable when it
+    cannot be read, each with a plain reason. Never writes."""
     if not path.exists():
         raise InputError(f"{path}: not found")
     if not path.is_file():
@@ -95,29 +101,33 @@ def read_pdf(path: Path) -> PdfDoc:
     try:
         data = path.read_bytes()
     except OSError:
-        raise InputError(f"{path}: not readable") from None
+        raise Unreadable(path, "not readable") from None
+    sha256 = hashlib.sha256(data).hexdigest()
     try:
         reader = PdfReader(io.BytesIO(data))
         if reader.is_encrypted and not reader.decrypt(""):
-            raise InputError(f"{path}: password-protected")
+            raise Unreadable(path, "password-protected", sha256)
         page_count = len(reader.pages)
     except InputError:
         raise
     except Exception:
-        raise InputError(f"{path}: not a PDF") from None
+        raise Unreadable(path, "not a PDF, or damaged", sha256) from None
     if page_count == 0:
-        raise InputError(f"{path}: has no pages")
+        raise Unreadable(path, "has no pages", sha256)
     try:
         with pdfplumber.open(io.BytesIO(data), password="") as pdf:
             pages = [page.extract_text(layout=True) or "" for page in pdf.pages]
         with pypdfium2.PdfDocument(data) as pdf:
+            drawn = len(pdf)
             hidden_text = any(_has_text_behind_picture(page) for page in pdf)
     except Exception:
-        raise InputError(f"{path}: text could not be read") from None
+        raise Unreadable(path, "text could not be read", sha256) from None
+    if not page_count == len(pages) == drawn:  # a reader skips a page it cannot find
+        raise Unreadable(path, "damaged: not all of its pages can be read", sha256)
     return PdfDoc(
         path=path,
         name=path.name,
-        sha256=hashlib.sha256(data).hexdigest(),
+        sha256=sha256,
         page_count=page_count,
         pages=pages,
         hidden_text=hidden_text,
@@ -125,13 +135,19 @@ def read_pdf(path: Path) -> PdfDoc:
 
 
 def read_all(paths: list[Path]) -> list[PdfDoc]:
-    """Read every input; report every bad file at once, not just the first."""
-    docs, problems = [], []
+    """Read every input. A file that cannot be read is kept with its problem, so
+    that the others are not lost. Raises InputError, naming every bad file, when
+    one is not there or when none can be read."""
+    docs, problems, missing = [], [], False
     for path in paths:
         try:
             docs.append(read_pdf(path))
+        except Unreadable as e:
+            problems.append(str(e))
+            docs.append(PdfDoc(path, path.name, e.sha256, 0, [], problem=e.reason))
         except InputError as e:
             problems.append(str(e))
-    if problems:
+            missing = True
+    if missing or all(doc.problem for doc in docs):
         raise InputError("\n".join(problems))
     return docs

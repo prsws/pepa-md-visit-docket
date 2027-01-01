@@ -7,10 +7,30 @@ class InputError(Exception):
     """A problem with the inputs. The command exits with code 1."""
 
 
+class Unreadable(InputError):
+    """One file is there and cannot be read. The others still can be."""
+
+    def __init__(self, path, reason: str, sha256: str = ""):
+        super().__init__(f"{path}: {reason}")
+        self.reason, self.sha256 = reason, sha256
+
+
 def natural_key(name: str):
     """Sort key: case-insensitive, with digit runs compared as numbers."""
     parts = re.split(r"(\d+)", name.casefold())
     return [int(p) if p.isdigit() else p for p in parts]
+
+
+def _is_lock_file(path: Path) -> bool:
+    """A "~$name.pdf" that some programs leave beside an open file. It holds a
+    user name, not a document. A real PDF with such a name is not one."""
+    if not path.name.startswith("~$"):
+        return False
+    try:
+        with open(path, "rb") as handle:
+            return b"%PDF" not in handle.read(1024)
+    except OSError:
+        return False
 
 
 def _pdfs_in(folder: Path) -> list[Path]:
@@ -19,6 +39,7 @@ def _pdfs_in(folder: Path) -> list[Path]:
         if child.is_file()
         and child.suffix.lower() == ".pdf"
         and not child.name.startswith(".")
+        and not _is_lock_file(child)
     ]
     return sorted(found, key=lambda p: natural_key(p.name))
 

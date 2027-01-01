@@ -58,8 +58,8 @@ Then point it at the PDFs, or at a folder of them:
 ```
 
 Files are read in the order given. A folder is read in natural filename
-order (`2-labs.pdf` before `10-xray.pdf`), skipping hidden files and
-subfolders. An existing docket is never replaced without `--force`.
+order (`2-labs.pdf` before `10-xray.pdf`), skipping hidden files,
+subfolders and the `~$` files that some programs leave beside an open document. An existing docket is never replaced without `--force`.
 
 ## Templates
 
@@ -108,6 +108,10 @@ only counts, pages and reasons, never results):
 
 The docket says so when something may be missing, repeated or mixed up:
 
+- **This docket is not finished:** shown at the top when a file could not be opened
+  (damaged, password-protected), or needs the model and there is none to read it.
+  Each one is listed with the reason, and the other files are read as usual. Once it
+  is fixed, run it again with `--force`.
 - **Not complete:** pages or lines that were not read, for example an X-ray reading
   in the same PDF as a lab report. Each is listed under **Rejected**.
 - **Also printed by the lab:** comments and the like, and how many in the Status
@@ -143,10 +147,11 @@ as a scan. The pages that could not be read are announced instead.
 | Code | Meaning |
 |---|---|
 | 0 | Docket written, no scans (some documents may be "Not transcribed", some rows "Rejected") |
-| 1 | Input problem: missing, unreadable, not a PDF, password-protected, no pages, listed twice, none found. No docket written. |
-| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, or, when a document needs the model: endpoint not on the local network, no model name, model not served. No docket written. |
-| 3 | A document needs the model and its endpoint is unreachable. No docket written. |
+| 1 | Input problem: a file that is not there or is listed twice, no PDF found, or none that can be read. No docket written. |
+| 2 | Usage problem: bad arguments, output not `.md`, output exists without `--force`, or, when a document needs the model, an endpoint not on the local network. Also when nothing could be transcribed because there is no model name or the model is not served. No docket written. |
+| 3 | Nothing could be transcribed, because the model is needed and its endpoint is unreachable. No docket written. |
 | 4 | Docket written, and at least one file is a scan. This is not a failure: scripts that treat every code except 0 as one must allow for it. |
+| 5 | Docket written but not finished: at least one file could not be opened, or needs the model and it is not available. Each is listed on the screen, as `Not read: ` or `Needs the model: ` and its full path. Scans, if any, are listed too. |
 
 ## Tests
 
