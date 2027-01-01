@@ -6,6 +6,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from md_visit_docket.codes import Coded
 from md_visit_docket.templates.common import ROLES, Reading
 from md_visit_docket.verify import normalize
 
@@ -13,18 +14,12 @@ NOT_PRINTED = "(not printed)"
 NONE_PRINTED = "(none printed)"
 NOT_READ = "(not read)"  # a template does not look for it; it may be printed
 
-STATUS_TRANSCRIBED = "Transcribed"
-STATUS_NO_TEXT_LAYER = "Not transcribed: no text layer (scanned)"
-STATUS_HIDDEN_TEXT = ("Not transcribed: scanned; the text behind the picture "
-                      "cannot be trusted")
-STATUS_MODEL_OUTPUT_INVALID = "Not transcribed: model output invalid"
-
 
 @dataclass
 class DocumentRow:
     name: str
     pages: int | str
-    status: str
+    status: Coded
     sha256: str
     patient: str = NOT_PRINTED
     service_date: str = NOT_PRINTED
@@ -36,7 +31,7 @@ class RejectedItem:
     file: str
     page: str
     what: str
-    reason: str
+    reason: Coded
     document: int = 0  # its number in the docket, to tell equal names apart
 
 

@@ -2,6 +2,8 @@
 import re
 from pathlib import Path
 
+from md_visit_docket.codes import Coded
+
 
 class InputError(Exception):
     """A problem with the inputs. The command exits with code 1."""
@@ -10,7 +12,7 @@ class InputError(Exception):
 class Unreadable(InputError):
     """One file is there and cannot be read. The others still can be."""
 
-    def __init__(self, path, reason: str, sha256: str = ""):
+    def __init__(self, path, reason: Coded, sha256: str = ""):
         super().__init__(f"{path}: {reason}")
         self.reason, self.sha256 = reason, sha256
 

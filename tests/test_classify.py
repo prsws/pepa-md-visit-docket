@@ -1,15 +1,12 @@
 """M2: one document through classification and its extractor (spec section 5).
 The model is the fake one from conftest.py."""
 from conftest import CLASSIFY_LAB, lab_page, scanned_page, text_page
+from md_visit_docket.codes import status, transcribed
 from md_visit_docket.classify import process
 from md_visit_docket.docket import (
     NOT_PRINTED,
-    STATUS_MODEL_OUTPUT_INVALID,
-    STATUS_NO_TEXT_LAYER,
-    STATUS_TRANSCRIBED,
 )
 from md_visit_docket.endpoint import ModelClient
-from md_visit_docket.extractors.stub import STATUS_NOT_IN_V1
 from md_visit_docket.pdftext import read_pdf
 from md_visit_docket.prompts import CLASSIFY_ID, LAB_PAGE_ID
 
@@ -28,7 +25,7 @@ def _other(**fields):
 def test_scanned_document_makes_no_call(make_pdf, fake_model):
     fake = fake_model()
     result = process(read_pdf(make_pdf("scan.pdf", scanned_page())), _client(fake))
-    assert result.row.status == STATUS_NO_TEXT_LAYER
+    assert result.row.status == status("scan_no_text")
     assert result.rejected == []
     assert fake.requests == []
 
@@ -37,7 +34,7 @@ def test_lab_document_copies_printed_fields(make_pdf, fake_model):
     fake = fake_model()
     result = process(read_pdf(make_pdf("labs.pdf")), _client(fake))
     assert result.doc_type == "lab_result"
-    assert result.row.status == STATUS_TRANSCRIBED
+    assert result.row.status == transcribed()
     assert result.row.patient == "PERSONA DE PRUEBA"
     assert result.row.source == "LABORATORIO CLINICO DE PRUEBA"
     assert result.row.service_date == NOT_PRINTED
@@ -60,7 +57,7 @@ def test_classification_sends_page_one_only(make_pdf, fake_model):
 def test_other_document_gets_the_stub(make_pdf, fake_model):
     fake = fake_model(replies=[_other(patient_name="PERSONA DE PRUEBA")])
     result = process(read_pdf(make_pdf("xray.pdf")), _client(fake))
-    assert result.row.status == STATUS_NOT_IN_V1
+    assert result.row.status == status("not_in_v1")
     assert result.row.patient == "PERSONA DE PRUEBA"
     assert len(fake.chat_bodies) == 1
 
@@ -68,7 +65,7 @@ def test_other_document_gets_the_stub(make_pdf, fake_model):
 def test_unknown_document_gets_the_stub(make_pdf, fake_model):
     fake = fake_model(replies=[_other(doc_type="unknown")])
     result = process(read_pdf(make_pdf("what.pdf")), _client(fake))
-    assert result.row.status == STATUS_NOT_IN_V1
+    assert result.row.status == status("not_in_v1")
 
 
 def test_field_not_on_the_page_is_rejected(make_pdf, fake_model):
@@ -96,7 +93,7 @@ def test_blank_field_is_not_printed_and_not_rejected(make_pdf, fake_model):
 def test_two_bad_replies_mark_the_document(make_pdf, fake_model):
     fake = fake_model(replies=["nonsense", {"doc_type": "lab_result"}])
     result = process(read_pdf(make_pdf("labs.pdf")), _client(fake))
-    assert result.row.status == STATUS_MODEL_OUTPUT_INVALID
+    assert result.row.status == status("model_output_invalid")
     assert [(r.what, r.reason) for r in result.rejected] == [
         ("Classification", "model output invalid")]
     assert len(fake.chat_bodies) == 2

@@ -14,6 +14,7 @@ template knows the clinic by the shapes of those 36 letters.
 import re
 from dataclasses import dataclass
 
+from md_visit_docket.codes import reason
 from md_visit_docket.templates.common import (
     NotReadable,
     NotThisLab,
@@ -127,20 +128,20 @@ def read(path):
         raise NotThisLab(f"the logo was not found: not a {CLINIC} reading")
     with pdfplumber.open(path) as pdf:
         if len(pdf.pages) != 1:
-            raise NotReadable("more than one page: this template has only been checked on one")
+            raise NotReadable(reason("reading_many_pages"))
         lines = page_lines(pdf.pages[0])
 
     found = {}
     for pattern, line in zip(HEADER, lines):
         m = pattern.fullmatch(line.text)
         if not m:
-            raise NotReadable("the lines at the top are different")
+            raise NotReadable(reason("reading_other_top"))
         found.update(m.groupdict())
     if len(lines) <= len(HEADER) or not DATE.fullmatch(found["date"]):
-        raise NotReadable("the lines at the top are different")
+        raise NotReadable(reason("reading_other_top"))
     end = next((i for i, l in enumerate(lines) if FOOTER.fullmatch(l.text)), None)
     if end is None or FOOTER.fullmatch(lines[end].text).groups() != ("1", "1"):
-        raise NotReadable("the last line of the page was not found")
+        raise NotReadable(reason("reading_no_last_line"))
 
     exam, sections, signed, after, last = "", [], "", False, None
     for line in lines[len(HEADER):end]:
@@ -164,16 +165,16 @@ def read(path):
 
     names = [name for name, _ in sections]
     if "IMPRESSION" not in names:
-        raise NotReadable("no IMPRESSION heading")
+        raise NotReadable(reason("reading_no_impression"))
     if any(names.count(n) > 1 for n in names):
-        raise NotReadable("a heading is printed twice: it may hold more than one exam")
+        raise NotReadable(reason("reading_heading_twice"))
     if not exam:
-        raise NotReadable("no exam name above the first heading")
+        raise NotReadable(reason("reading_no_exam"))
 
     reading = Reading(ID, CLINIC, found["patient"], found["date"], exam, found["physician"], signed)
 
-    def flag(what, reason):
-        reading.flagged.append(dict(page="1", what=what, reason=reason))
+    def flag(what, why):
+        reading.flagged.append(dict(page="1", what=what, reason=why))
 
     for name, paragraphs in sections:
         paragraphs = [p for p in paragraphs if not THANKS.fullmatch(p)]
@@ -181,26 +182,26 @@ def read(path):
             if paragraphs:
                 reading.sections.append(Section(COPIED[name], name, paragraphs))
             elif name == "IMPRESSION":
-                raise NotReadable("nothing under the IMPRESSION heading")
+                raise NotReadable(reason("reading_empty_impression"))
             else:
-                flag(f"Section {name}", "nothing under the heading")
+                flag(f"Section {name}", reason("section_empty"))
         elif name in LEFT_OUT:
             reading.left_out.append(name)
             if name == "NOTE" and any(not ACCESS.fullmatch(p) for p in paragraphs):
-                flag("Section NOTE", "it says more than the usual note")
+                flag("Section NOTE", reason("note_not_usual"))
         else:
-            flag(f"Section {name}", "heading not known to this template")
+            flag(f"Section {name}", reason("section_unknown"))
     if not signed:
-        flag("Signature", "no signature line: the reading may not be final")
+        flag("Signature", reason("signature_missing"))
     if after:
-        flag("Text after the signature", "not expected there: it may be an addition")
+        flag("Text after the signature", reason("text_after_signature"))
     if any(l.size > 2 for l in lines[end + 1:]):  # the program's own mark is 1 point high
-        flag("Text below the last line", "not expected there")
+        flag("Text below the last line", reason("text_below_last_line"))
 
     # Everything that can be shown, names of unknown headings included.
     shown = [reading.patient, exam, reading.physician, signed, *reading.left_out,
              *(f["what"] for f in reading.flagged), *(p for s in reading.sections for p in s.paragraphs)]
     if any(secret and secret in text for secret in (found["pin"], found["record"], found["born"]) for text in shown) \
             or any(re.search(r"\bPIN\b", text) for text in shown):
-        raise NotReadable("the PIN, the record number or the date of birth is printed where it was not expected")
+        raise NotReadable(reason("reading_private_number"))
     return reading

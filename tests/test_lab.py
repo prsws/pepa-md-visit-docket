@@ -11,8 +11,8 @@ from conftest import (
     scanned_page,
     text_page,
 )
+from md_visit_docket.codes import status, transcribed
 from md_visit_docket import cli
-from md_visit_docket.docket import STATUS_MODEL_OUTPUT_INVALID, STATUS_TRANSCRIBED
 from md_visit_docket.endpoint import ModelClient
 from md_visit_docket.extractors.lab import LabExtractor
 from md_visit_docket.pdftext import read_pdf
@@ -108,7 +108,7 @@ def test_lab_rows_are_kept_with_their_page(make_pdf):
     doc = read_pdf(make_pdf("labs.pdf", lab_page(),
                             text_page(["Comentarios del laboratorio aqui"])))
     result = LabExtractor().extract(doc, _client(fake))
-    assert result.status == STATUS_TRANSCRIBED
+    assert result.status == transcribed()
     assert [(r.page, r.test_name, r.value, r.unit, r.reference_range, r.flag)
             for r in result.rows] == [
         (1, "Glucosa", "104", "mg/dL", "70-99", "H"),
@@ -173,7 +173,7 @@ def test_bad_output_on_one_page_is_listed_and_the_rest_kept(make_pdf):
     doc = read_pdf(make_pdf("labs.pdf", lab_page(title="PAGINA UNO"),
                             lab_page(title="PAGINA DOS")))
     result = LabExtractor().extract(doc, _client(fake))
-    assert result.status == STATUS_TRANSCRIBED
+    assert result.status == transcribed()
     assert [(r.page, r.what, r.reason) for r in result.rejected] == [
         ("1", "Page", "model output invalid")]
     assert {r.page for r in result.rows} == {2}
@@ -182,7 +182,7 @@ def test_bad_output_on_one_page_is_listed_and_the_rest_kept(make_pdf):
 def test_bad_output_on_every_page_marks_the_document(make_pdf):
     fake = FakeModel(lab_replies=["x", "y"])
     result = LabExtractor().extract(read_pdf(make_pdf("labs.pdf")), _client(fake))
-    assert result.status == STATUS_MODEL_OUTPUT_INVALID
+    assert result.status == status("model_output_invalid")
     assert result.rows == []
 
 

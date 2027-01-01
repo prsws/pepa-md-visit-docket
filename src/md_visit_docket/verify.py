@@ -11,6 +11,8 @@ import itertools
 import re
 import unicodedata
 
+from md_visit_docket.codes import Coded, reason
+
 # hyphen-minus, hyphen, non-breaking hyphen, figure dash, en dash, em dash,
 # minus sign
 _DASHES = re.compile("[-\u2010\u2011\u2012\u2013\u2014\u2212]")
@@ -119,21 +121,21 @@ def _left_over(line: str, spans) -> str:
     return " ".join(w for w in line.split() if w.strip(_SEPARATORS))
 
 
-def _wrong_kind(row) -> str | None:
+def _wrong_kind(row) -> Coded | None:
     """A field that cannot be what the model says it is."""
     unit, flag = normalize(row.unit or ""), normalize(row.flag or "")
     if _TWO_NUMBERS.search(normalize(row.value)):
-        return f'value "{row.value}" is more than one number'
+        return reason("value_many_numbers", given=row.value)
     if _ONLY_A_UNIT.fullmatch(normalize(row.value)):
-        return f'value "{row.value}" is a unit'
+        return reason("value_is_a_unit", given=row.value)
     if unit and not re.search(r"[^\W\d_]|[%^]", unit):
-        return f'unit "{row.unit}" is not a unit'
+        return reason("unit_is_not_one", given=row.unit)
     if re.search(r"[\d/%]", flag):
-        return f'flag "{row.flag}" is not a flag'
+        return reason("flag_is_not_one", given=row.flag)
     return None
 
 
-def _mismatch(row, line: str) -> str | None:
+def _mismatch(row, line: str) -> Coded | None:
     """None when the row accounts for everything on the line: each field in a
     place of its own, the name first and the value before the range."""
     name = _spots(row.test_name, line, across=False)
@@ -149,11 +151,11 @@ def _mismatch(row, line: str) -> str | None:
             return None
         left = rest if left is None or len(rest) < len(left) else left
     if left is None:
-        return f'value "{row.value}" is not where the result of "{row.test_name}" is printed'
-    return f'also printed on the line of "{row.test_name}" and not copied: "{left}"'
+        return reason("value_elsewhere", given=row.value, test=row.test_name)
+    return reason("line_not_all_copied", test=row.test_name, left=left)
 
 
-def find_row(row, lines: list[str], taken=()) -> tuple[int | None, str | None]:
+def find_row(row, lines: list[str], taken=()) -> tuple[int | None, Coded | None]:
     """The line of the page this lab row was copied from, and None; or the
     reason it is rejected (spec section 7), with the line it seems to be about,
     if any. taken: lines that earlier rows were copied from.
@@ -163,41 +165,41 @@ def find_row(row, lines: list[str], taken=()) -> tuple[int | None, str | None]:
     name = _given(row.test_name)
     value = _given(row.value)
     if name is None:
-        return None, "no test name"
+        return None, reason("test_name_missing")
     plain = [normalize(line) for line in lines]
     found = [i for i, l in enumerate(plain) if _token(normalize(name), l)]
     free = [i for i in found if i not in taken]
     about = free[0] if free else None
     if value is None:
-        return about, f'no value for "{row.test_name}"'
+        return about, reason("value_missing", test=row.test_name)
     if not found:
-        return None, f'test name "{row.test_name}" not found on the page'
-    for label, field in (("value", value), ("unit", row.unit),
-                         ("reference range", row.reference_range),
-                         ("flag", row.flag)):
+        return None, reason("test_name_not_on_page", test=row.test_name)
+    for code, field in (("value_not_on_line", value), ("unit_not_on_line", row.unit),
+                        ("range_not_on_line", row.reference_range),
+                        ("flag_not_on_line", row.flag)):
         given = _given(field)
         if given is None:
             continue
         found = [i for i in found if _token(normalize(given), plain[i])]
         if not found:
-            return about, f'{label} "{given}" not on the same line as "{row.test_name}"'
+            return about, reason(code, given=given, test=row.test_name)
         about = next((i for i in found if i not in taken), about)
     wrong = _wrong_kind(row)
     if wrong:
         return about, wrong
     free = [i for i in found if i not in taken]
     if not free:
-        return None, f'the line of "{row.test_name}" was already copied'
+        return None, reason("line_already_copied", test=row.test_name)
     reasons = []
     for i in free:
-        reason = _mismatch(row, _columns(lines[i]))
-        if reason is None:
+        mismatch = _mismatch(row, _columns(lines[i]))
+        if mismatch is None:
             return i, None
-        reasons.append(reason)
+        reasons.append(mismatch)
     return free[0], reasons[0]
 
 
-def check_row(row, page_text: str) -> str | None:
+def check_row(row, page_text: str) -> Coded | None:
     """None when the lab row is on the page as required; otherwise the reason."""
     return find_row(row, page_text.splitlines())[1]
 
