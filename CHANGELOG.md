@@ -2,6 +2,12 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI, tried on a Windows computer
+
+- The whole path, from the files to "Finish", worked on a Windows 11 computer with Edge, on the home network, with invented files. Edge gave no warning when the docket was saved.
+- Nothing in the program changed. Not tried yet: the Safari application, Firefox, VoiceOver, two devices at once or a real document.
+- Spec v0.21 describes this, in section 34.
+
 ## The web GUI, tried in browsers and on a tablet
 
 - In Safari's engine, each click in Compare moved the page up. It now stays where it was.
