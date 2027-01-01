@@ -508,7 +508,7 @@ def test_finish_during_an_answer(slow, other_lab, tmp_path):
     person.send("1.pdf", other_lab)
     person.read()
     assert slow.fake.asked.wait(10)
-    answer = person.post("/finish")
+    answer = person.post("/finish", data={"sure": "1"})
     assert answer.status_code == 200 and "everything will be deleted" in answer.text and "HX-Refresh" not in answer.headers
     slow.fake.go_on.set()
     until(lambda: files_left(tmp_path) == ["lock"])
@@ -518,7 +518,7 @@ def test_finish_during_an_answer(slow, other_lab, tmp_path):
 def test_finish_at_any_other_moment_deletes_at_once(person, lab, tmp_path):
     person.send("1.pdf", lab)
     person.read()
-    assert person.run.stage == WAITING and person.post("/finish").headers["HX-Refresh"] == "true"
+    assert person.run.stage == WAITING and person.post("/finish", data={"sure": "1"}).headers["HX-Refresh"] == "true"
     assert files_left(tmp_path) == ["lock"]
 
 
@@ -609,7 +609,7 @@ def test_a_full_disk_while_reading(person, made, clock, runs, lab, monkeypatch, 
         clock.now += IDLE
         runs.delete_old()  # it does not stay forever
     else:
-        assert person.post("/finish").headers["HX-Refresh"] == "true"
+        assert person.post("/finish", data={"sure": "1"}).headers["HX-Refresh"] == "true"
     assert files_left(tmp_path) == ["lock"]
 
 

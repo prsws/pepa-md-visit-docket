@@ -5,4 +5,28 @@ nav ol.steps li[aria-current] { font-weight: bold; text-decoration: underline; t
 #drop { border: 2px dashed currentColor; border-radius: 0.5rem; padding: 1rem; margin-bottom: 1rem; }
 .wide { overflow-x: auto; }
 .wide button { padding: 0.25rem 0.75rem; margin: 0 0.25rem 0.25rem 0; }
-.name { overflow-wrap: anywhere; }
+#screen > button { margin-bottom: 1rem; }
+.name { overflow-wrap: anywhere; min-width: 10rem; }
+.only-read-aloud { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#ask:not(:empty) { border: 2px solid currentColor; border-radius: 0.5rem; padding: 1rem; margin-top: 1rem; }
+#bar, #ask { background: var(--pico-background-color); }
+#bar:has(button) { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; border-top: 1px solid currentColor; padding: 0.5rem 0; margin-top: 2rem; }
+#bar p, #bar button { margin: 0; }
+#bar button { padding: 0.4rem 1rem; }
+#time { flex-basis: 100%; }
+#time:not(:has(p)) { position: absolute; } /* no room for it, and still there to be announced */
+/* "Finish", the warning about the time and the question stay in reach on a long page,
+   unless the window is so low, or the zoom so high, that they would cover it. */
+@media (min-height: 600px) {
+  #bar, #ask { position: sticky; bottom: 0; z-index: 1; }
+  #ask { z-index: 2; }
+  html { scroll-padding: 4rem 0 6rem; }
+}
+.heading { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.5rem 1.5rem; }
+.heading dt { font-weight: bold; }
+.heading dd { margin: 0; }
+p.copied { border-left: 0.25rem solid currentColor; padding-left: 1rem; }
+/* The headings of a long table stay in view: of the page where it fits, or of its own frame. */
+.wide thead th { position: sticky; top: 0; background: var(--pico-background-color); }
+@media (min-width: 1024px) { .wide { overflow-x: visible; } }
+@media (max-width: 1023px) { .wide { max-height: 80vh; overflow: auto; } }

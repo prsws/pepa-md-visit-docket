@@ -1,0 +1,30 @@
+{% from "macros.html" import copied %}
+{% set count = documents|sum(attribute="rejected_count") %}
+<h3 id="rejected">{{ t("rejected.title", count=count) if count else t("rejected") }}</h3>
+{% if count %}
+<div class="wide" role="region" tabindex="0" aria-labelledby="rejected">
+<table>
+  <thead>
+    <tr>
+      {% for column in ("name", "page", "what", "reason") %}
+      <th scope="col">{{ t("rejected." + column) }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in documents %}
+    {% for item in d.rejected %}
+    <tr>
+      <td class="name">{{ t("document", number=d.position, name=d.name) }}</td>
+      <td>{{ item.page }}</td>
+      <td class="copied" translate="no">{{ item.what }}</td>
+      <td>{{ t.reason(item.reason) }}</td>
+    </tr>
+    {% endfor %}
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>{{ t("rejected.none") }}</p>
+{% endif %}

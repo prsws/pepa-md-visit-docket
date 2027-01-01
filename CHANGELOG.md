@@ -2,6 +2,17 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI shows and saves the results
+
+It can now do the whole job, from the files to the docket. Comparing each value with its source, side by side, is still to come.
+
+- "Review" shows what needs attention first, then the documents, the results and readings, and what was rejected.
+- "Save docket" downloads the same docket as the command writes, byte for byte.
+- "Finish" asks first when the docket was not saved.
+- "Change the sources" goes back to the files without sending them again.
+- 622 tests, all on invented files. Not tried yet: another device, Safari, Firefox, a tablet or a real model.
+- Spec v0.17 describes this, in section 31.
+
 ## The web GUI takes files and reads them
 
 It cannot show or save the results yet: the command is still the way to get a docket.

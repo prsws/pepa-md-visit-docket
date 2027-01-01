@@ -2,6 +2,7 @@
 import datetime
 import functools
 import ipaddress
+import json
 import re
 import socket
 import sqlite3
@@ -14,6 +15,7 @@ from jinja2 import StrictUndefined
 from werkzeug.exceptions import HTTPException, NotFound
 
 from md_visit_docket.endpoint import is_local
+from md_visit_docket.gui.review import attention
 from md_visit_docket.gui.runs import (
     CHOOSING, FORMATS, MOST_FILE_BYTES, MOST_FILES, MOST_PAGES, MOST_RUN_BYTES, MOST_RUNS, REVIEW, WARNING,
     NoRun, Refused, Runs, TooManyRuns, check_file)
@@ -152,16 +154,31 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
         """What the templates need to show a run, or the first page when there is none."""
         state = run.state if run else {"stage": CHOOSING, "visit_date": None, "findings": 0, "problem": None}
         documents = run.documents if run else []
-        screen = {CHOOSING: "choose.html", REVIEW: "ended.html"}.get(state["stage"], "working.html")
-        return dict(screen=screen, run=run, state=state, documents=documents, bytes=sum(d["bytes"] for d in documents),
+        screen = {CHOOSING: "choose.html", REVIEW: "review.html"}.get(state["stage"], "working.html")
+        groups = []
+        if state["stage"] == REVIEW:
+            run.add_results(documents)
+            groups = attention(documents, json.loads(state["patients"] or "[]"))
+        return dict(screen=screen, run=run, state=state, documents=documents, groups=groups,
+                    bytes=sum(d["bytes"] for d in documents),
                     formats=", ".join(f[1:].upper() for f in FORMATS), accept=",".join(FORMATS),
                     limits=dict(files=MOST_FILES, file=MOST_FILE_BYTES // 1_000_000, run=MOST_RUN_BYTES // 1_000_000,
                                 pages=MOST_PAGES),
                     another=bool(run) and worker.busy_with_another(run), oob=False)
 
-    def show(run):
-        context = screen_of(run)
-        return render_template(context["screen"], **context)
+    def show(run, screen=None, **more):
+        context = {**screen_of(run), **more}
+        return render_template(screen or context["screen"], **context)
+
+    def ask_first(what):
+        """Before something that cannot be undone, when "Save docket" has not been
+        pressed. In its own place: a page that refreshes itself does not take it away."""
+        response = make_response(render_template("ask.html", what=what))
+        response.headers.update({"HX-Retarget": "#ask", "HX-Reswap": "innerHTML"})
+        return response
+
+    def docket_name(state):
+        return f"visit-docket-{state['visit_date']}.md" if state["visit_date"] else "visit-docket.md"
 
     def start_again(response):
         """An open page loads itself again, and shows what there is now."""
@@ -227,7 +244,8 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
     @app.get("/screen")
     def screen():
         """What an open page asks by itself while a run is read. It is not use."""
-        return show(run_or_not_found())
+        run = run_or_not_found()
+        return show(run, news=run.stage == REVIEW)
 
     # --- choosing ---
 
@@ -320,10 +338,55 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
         run_or_not_found().used(runs.clock())
         return render_template("time.html", ending=False)
 
+    # --- after it ---
+
+    @app.get("/review")
+    def back_to_review():
+        """The button in Save. Unlike /screen, it is use, and announces nothing."""
+        run = run_or_not_found()
+        run.used(runs.clock())
+        return show(run)
+
+    @app.post("/change")
+    def change_sources():
+        run = run_or_not_found()
+        state = run.state
+        if state["docket"] and not state["saved"] and "sure" not in request.form:
+            return ask_first("change")
+        run.change_sources(runs.clock())
+        return show(run)
+
+    @app.get("/save")
+    def save_screen():
+        run = run_or_not_found()
+        run.used(runs.clock())
+        state = run.state
+        if not state["docket"]:
+            raise Refused("refused.no_docket")
+        return show(run, "save.html", file=docket_name(state))
+
+    @app.post("/save")
+    def save():
+        """The button. app.js then goes to /docket, which changes nothing."""
+        run_or_not_found().save(runs.clock())
+        response = make_response(render_template("saved.html"))
+        response.headers["HX-Trigger"] = "docket-ready"
+        return response
+
+    @app.get("/docket")
+    def docket():
+        state = run_or_not_found().state
+        if not state["docket"]:
+            abort(404)
+        return Response(state["docket"].encode("utf-8"), content_type="text/markdown; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{docket_name(state)}"'})
+
     @app.post("/finish")
     def finish():
         """While a document is read, it works as "Cancel" first."""
         run = run_or_not_found()
+        if not run.state["saved"] and "sure" not in request.form:
+            return ask_first("finish")
         if not run.cancel(runs.clock(), finish=True):
             return show(run)
         runs.delete(run)

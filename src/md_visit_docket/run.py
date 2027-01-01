@@ -75,6 +75,7 @@ class Result:
     scans: list[int] = field(default_factory=list)       # numbers of documents
     unfinished: list[int] = field(default_factory=list)  # numbers of documents
     no_model: Exception | None = None  # why the model did not read all it had to
+    model: str = ""  # the model that was asked, as its server calls it
 
 
 @dataclass
@@ -142,8 +143,12 @@ def _read_with_model(processed, docs, start_client, caller):
     return client, problem
 
 
+def _asked(client) -> bool:
+    return client is not None and bool(client.prompt_ids)
+
+
 def _text(processed, patients, unfinished, client, now, visit_date, findings) -> str:
-    called = client is not None and bool(client.prompt_ids)
+    called = _asked(client)
     footer = Footer(
         tool_version=__version__,
         model=(client.server_model or client.model) if called else "(not called)",
@@ -204,6 +209,7 @@ def make_docket(sources: list[Source], *, now: datetime.datetime,
         scans=[n for n, doc in enumerate(docs, 1) if doc.is_scan],
         unfinished=[n for n, p in enumerate(processed, 1) if p.unfinished],
         no_model=no_model,
+        model=(client.server_model or client.model) if _asked(client) else "",
     )
     if all(doc.problem for doc in docs):
         result.problem = InputError("\n".join(f"{doc.path}: {doc.problem}" for doc in docs))

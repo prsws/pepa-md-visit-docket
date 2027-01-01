@@ -160,7 +160,7 @@ def test_without_its_key_a_run_is_as_if_it_did_not_exist(app, runs):
             stranger.has(wrong)  # the first page took it away
         for answer in (stranger.get("/time"), stranger.post("/keep"), stranger.post("/finish")):
             assert answer.status_code == 404 and "Not found." in answer.text and answer.headers["HX-Refresh"] == "true"
-    Browser(app).has(other).post("/finish")
+    Browser(app).has(other).post("/finish", data={"sure": "1"})
     assert runs.open(key) and not runs.open(other)
 
 
@@ -290,7 +290,7 @@ def files_left(folder):
 def test_finish_deletes_the_run_and_its_cookie(browser, runs, tmp_path):
     key, run = runs.create()
     (run.folder / "001").write_bytes(b"an uploaded copy")
-    answer = browser.has(key).post("/finish")
+    answer = browser.has(key).post("/finish", data={"sure": "1"})
     assert answer.status_code == 200 and answer.headers["HX-Refresh"] == "true" and answer.text == ""
     assert "Max-Age=0" in answer.headers["Set-Cookie"] and files_left(tmp_path) == ["lock"]
 

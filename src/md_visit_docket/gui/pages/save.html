@@ -1,0 +1,13 @@
+{% with current = "save" %}{% include "steps.html" %}{% endwith %}
+<p>{{ t("save.file", file=file) }}</p>
+<p>{{ t("review.check") }}</p>
+{% for group in groups if group.name == "unfinished" %}
+<p>{{ t("save.unfinished", count=group.found|length) }}</p>
+{% endfor %}
+<button hx-post="/save" hx-target="#saved">{{ t("save") }}</button>
+<div id="saved" role="status">
+{% if state.saved %}{% include "saved.html" %}{% endif %}
+</div>
+<p>{{ t("save.keeps") }}</p>
+<button class="secondary" hx-get="/review" hx-target="#screen">{{ t("save.back") }}</button>
+{% include "bar.html" %}

@@ -44,7 +44,9 @@ create table run (
     moved integer not null default 0,    -- the user has chosen an order
     finishing integer not null default 0, -- delete it as soon as its reading stops
     problem text,                        -- why there is no docket, by kind
-    docket text
+    docket text,
+    model text,                          -- the one that was asked, if any
+    patients text                        -- the names and their documents, when they differ, as JSON
 );
 create table document (
     id integer primary key autoincrement, -- its copy is the file with this number
@@ -54,7 +56,23 @@ create table document (
     stage text,                           -- of its reading
     page integer not null default 0,
     pages integer not null default 0,
-    status text                           -- code and details, as JSON
+    status text,                          -- code and details, as JSON
+    patient text, service_date text, origin text, page_count text, template text,
+    outline text                          -- of a reading: what is said of each part, as JSON
+);
+create table item (                       -- everything copied that the docket shows
+    id integer primary key,               -- in the order of the docket
+    document integer not null,            -- its position
+    page integer not null,
+    kind text not null,                   -- heading, note, row or section
+    fields text not null                  -- as printed, as JSON
+);
+create table rejected (
+    id integer primary key,
+    document integer not null,
+    page text not null,
+    what text not null,
+    reason text not null                  -- code and details, as JSON
 );
 """
 
@@ -157,8 +175,24 @@ class Run:
         with self.database() as db:
             rows = [dict(row) for row in db.execute("select * from document order by position")]
         for row in rows:
-            row["status"] = json.loads(row["status"]) if row["status"] else None
+            for name in ("status", "outline"):
+                row[name] = json.loads(row[name]) if row[name] else None
         return rows
+
+    def add_results(self, documents: list[dict]) -> None:
+        """Put in each of these documents what was read in it."""
+        with self.database() as db:
+            items = [dict(row) for row in db.execute("select * from item order by id")]
+            rejected = [dict(row) for row in db.execute("select * from rejected order by id")]
+        by_number = {d["position"]: d for d in documents}
+        for d in documents:
+            d.update(copied=[], rejected=[])
+        for item in items:
+            by_number[item["document"]]["copied"].append({**item, "fields": json.loads(item["fields"])})
+        for item in rejected:
+            by_number[item["document"]]["rejected"].append({**item, "reason": json.loads(item["reason"])})
+        for d in documents:
+            d["rejected_count"] = len(d["rejected"])
 
     def _stage(self, db) -> str:
         if self.folder.name in self.unwritten:
@@ -268,8 +302,11 @@ class Run:
     @staticmethod
     def _forget(db) -> None:
         """Nothing that an earlier reading left is shown."""
-        db.execute("update document set stage = null, page = 0, pages = 0, status = null")
-        db.execute("update run set problem = null, docket = null, saved = 0")
+        db.execute("update document set stage = null, page = 0, pages = 0, status = null, patient = null, "
+                   "service_date = null, origin = null, page_count = null, template = null, outline = null")
+        db.execute("delete from item")
+        db.execute("delete from rejected")
+        db.execute("update run set problem = null, docket = null, model = null, patients = null, saved = 0")
 
     def start_reading(self) -> bool:
         """False when it is no longer waiting: it was cancelled meanwhile."""
@@ -305,17 +342,44 @@ class Run:
             db.execute("update run set stage = ?, last_used = ?", (CHOOSING, now))
             return bool(db.execute("select finishing from run").fetchone()[0])
 
-    def end(self, now: float, problem: str | None, docket: str | None = None, statuses=()) -> bool:
-        """The reading ended. False when it was cancelled just before: then
-        nothing is kept. The two hours without use start here."""
+    def end(self, now: float, problem: str | None, docket: str | None = None, model: str = "",
+            patients=(), documents=()) -> bool:
+        """The reading ended. False when it was cancelled just before: then nothing
+        is kept. The two hours without use start here.
+        documents: from `review.to_keep`."""
         with self.database() as db:
             if db.execute("select stage from run").fetchone()[0] != READING:
                 return False
-            for number, status in enumerate(statuses, 1):
-                db.execute("update document set status = ? where position = ?", (pack(status), number))
-            db.execute("update run set stage = ?, problem = ?, docket = ?, last_used = ?",
-                       (REVIEW, problem, docket, now))
+            for number, d in enumerate(documents, 1):
+                db.execute("update document set status = ?, patient = ?, service_date = ?, origin = ?, page_count = ?, "
+                           "template = ?, outline = ? where position = ?",
+                           (pack(d["status"]), d["patient"], d["service_date"], d["origin"], d["page_count"],
+                            d["template"], d["outline"] and json.dumps(d["outline"]), number))
+                db.executemany("insert into item (document, page, kind, fields) values (?, ?, ?, ?)",
+                               [(number, page, kind, json.dumps(fields)) for page, kind, fields in d["items"]])
+                db.executemany("insert into rejected (document, page, what, reason) values (?, ?, ?, ?)",
+                               [(number, page, what, pack(reason)) for page, what, reason in d["rejected"]])
+            db.execute("update run set stage = ?, problem = ?, docket = ?, model = ?, patients = ?, last_used = ?",
+                       (REVIEW, problem, docket, model, json.dumps(patients), now))
             return True
+
+    # --- after it ---
+
+    def save(self, now: float) -> None:
+        """"Save docket" was pressed. Whether the file is safe cannot be known."""
+        with self.database() as db:
+            if self._stage(db) != REVIEW or not db.execute("select docket from run").fetchone()[0]:
+                raise Refused("refused.no_docket")
+            db.execute("update run set saved = 1, last_used = ?", (now,))
+
+    def change_sources(self, now: float) -> None:
+        """Back to choosing, with the files and the options. What was read is dropped."""
+        with self.database() as db:
+            if self._stage(db) != REVIEW:
+                raise Refused("refused.not_choosing")
+            self._forget(db)
+            db.execute("update run set stage = ?, last_used = ?", (CHOOSING, now))
+        self.unwritten.pop(self.folder.name, None)
 
 
 def check_file(name: str, size: int) -> None:

@@ -1,0 +1,34 @@
+{% from "macros.html" import copied, link %}
+{% if groups %}
+<section id="attention" aria-labelledby="attention-title">
+<h3 id="attention-title">{{ t("attention") }}</h3>
+{% for group in groups %}
+<h4>{{ t("attention." + group.name, count=group.found|length) }}</h4>
+{% if group.name == "scans" %}
+<p>{{ t("attention.only_scans" if group.found|length == documents|length else "attention.use_original") }}</p>
+{% endif %}
+<ul>
+  {% for d in group.found %}
+  {% if group.name == "patients" %}
+  <li>{{ copied(d.patient) }}: {% for one in d.documents %}{{ link(one) }}{{ ", " if not loop.last }}{% endfor %}</li>
+  {% elif group.name == "not_read" %}
+  <li>{{ link(d) }}: {{ t("transcribed.not_read", count=d.status.details["items"]) }}</li>
+  {% elif group.name == "same_results" %}
+  <li>{{ link(d) }}: {{ t("transcribed.same_results", **d.status.details) }}</li>
+  {% else %}
+  <li>{{ link(d) }}: {{ t.status(d.status) }}</li>
+  {% endif %}
+  {% endfor %}
+</ul>
+{% if group.name == "not_read" and not state.problem %}
+<p><a href="#rejected">{{ t("results.see_rejected") }}</a></p>
+{% endif %}
+{% if group.name == "unfinished" %}
+<button hx-post="/read" hx-target="#screen">{{ t("again") }}</button>
+{% endif %}
+{% endfor %}
+</section>
+{% endif %}
+{% if state.problem and not groups %}
+<button hx-post="/read" hx-target="#screen">{{ t("again") }}</button>
+{% endif %}

@@ -1,0 +1,77 @@
+{% from "macros.html" import copied %}
+{% set details = d.status.details %}
+{% set rows = d.copied|selectattr("kind", "equalto", "row")|list %}
+{% set notes = d.copied|selectattr("kind", "equalto", "note")|list %}
+<section aria-labelledby="results-{{ d.position }}">
+<h4 id="results-{{ d.position }}">{{ t("document", number=d.position, name=d.name) }}</h4>
+<p>{{ t("results.by_template", template=d.template) if d.template else t("results.by_model", model=state.model) }}</p>
+{% if details["items"] %}
+<p><strong>{{ t("results.not_complete", count=details["items"]) }}</strong> {{ t("results.pages", count=details.pages|length, pages=details.pages|join(", ")) }} <a href="#rejected">{{ t("results.see_rejected") }}</a></p>
+{% endif %}
+{% if details.document %}
+<p><strong>{{ t("results.same", **details) }}</strong></p>
+{% endif %}
+{% for item in d.copied if item.kind == "heading" %}
+<dl class="heading">
+  {% for name in ("patient", "service_date", "origin", "exam", "physician", "signed_by") if name in item.fields %}
+  <div><dt>{{ t("heading." + name) }}</dt><dd>{{ copied(item.fields[name]) }}</dd></div>
+  {% endfor %}
+</dl>
+{% endfor %}
+{% if notes %}
+<p>{{ t("results.notes") }}</p>
+<ul>
+  {% for note in notes %}
+  <li>{{ t("results.page", page=note.page) }}, {{ copied(note.fields.where) }}: {{ copied(note.fields.text) }}</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% if d.outline %}
+{% for part in d.outline.parts %}
+{% if part.state == "shown" %}
+{% for s in d.copied if s.kind == "section" and s.fields.role == part.role %}
+<h5>{{ t("role." + part.role) }}{% if s.fields.heading|upper != part.role|upper %} {{ t("role.printed_as", heading=s.fields.heading) }}{% endif %}</h5>
+{% for paragraph in s.fields.paragraphs %}
+<p class="copied" translate="no">{{ paragraph }}</p>
+{% endfor %}
+{% endfor %}
+{% else %}
+<h5>{{ t("role." + part.role) }}</h5>
+<p><em>{{ t("absent." + part.state) }}</em></p>
+{% endif %}
+{% endfor %}
+{% if d.outline.left_out %}
+<p>{{ t("results.left_out", headings=d.outline.left_out|join(", ")) }}</p>
+{% endif %}
+{% elif rows %}
+{% if d.template.startswith("lab-plaza-caparra") %}
+<p>{{ t("results.brackets") }}</p>
+{% endif %}
+<div class="wide" role="region" tabindex="0" aria-labelledby="results-{{ d.position }}">
+<table>
+  <thead>
+    <tr>
+      {% for column in ("test_name", "value", "unit", "reference_range", "flag", "page") %}
+      <th scope="col">{{ t("row." + column) }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in rows %}
+    <tr>
+      <th scope="row">{{ copied(item.fields.test_name) }}</th>
+      <td>{{ copied(item.fields.value) }}</td>
+      <td>{{ copied(item.fields.unit) }}</td>
+      <td>{{ copied(item.fields.reference_range) }}</td>
+      <td>{{ copied(item.fields.flag, "none_printed") }}</td>
+      <td>{{ item.page }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<p>{{ t("results.none_read" if details["items"] else "results.none") }}</p>
+{% endif %}
+<p><a href="#documents">{{ t("results.back") }}</a></p>
+</section>

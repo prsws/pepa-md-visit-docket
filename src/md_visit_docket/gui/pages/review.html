@@ -1,0 +1,57 @@
+{% from "macros.html" import copied, link %}
+{% if news|default(false) %}
+<div id="news" hx-swap-oob="innerHTML">{{ t("review.ended") }}</div>
+{% endif %}
+{% with current = "review" %}{% include "steps.html" %}{% endwith %}
+{% if state.problem %}
+<p role="alert">{{ t("problem." + state.problem) }} {{ t("problem.no_docket") }}</p>
+{% else %}
+<p>{{ t("review.transcribed") }}<br>{{ t("review.check") }}</p>
+{% endif %}
+{% include "attention.html" %}
+<h3 id="documents">{{ t("review.documents") }}</h3>
+<div class="wide" role="region" tabindex="0" aria-labelledby="documents">
+<table>
+  <thead>
+    <tr>
+      {% for column in ("number", "name", "patient", "date", "origin", "pages", "status") %}
+      <th scope="col">{{ t("files." + column) }}</th>
+      {% endfor %}
+    </tr>
+  </thead>
+  <tbody>
+    {% for d in documents %}
+    <tr id="document-{{ d.position }}">
+      <td>{{ d.position }}</td>
+      {% if d.status %}
+      <td class="name">{% if d.status.code == "transcribed" and not state.problem %}<a href="#results-{{ d.position }}">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}</td>
+      <td>{{ copied(d.patient) }}</td>
+      <td>{{ copied(d.service_date) }}</td>
+      <td>{{ copied(d.origin) }}</td>
+      <td>{{ copied(d.page_count) }}</td>
+      <td>{{ t.status(d.status) }}</td>
+      {% else %}
+      <td class="name">{{ d.name }}</td>
+      {% for _ in range(4) %}
+      <td><em>{{ t("absent.not_read") }}</em></td>
+      {% endfor %}
+      <td>{{ t("working.not_read") }}</td>
+      {% endif %}
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if not state.problem %}
+<h3>{{ t("review.results") }}</h3>
+{% for d in documents if d.status.code == "transcribed" %}
+{% include "results.html" %}
+{% else %}
+<p>{{ t("review.no_results") }}</p>
+{% endfor %}
+{% include "rejected.html" %}
+<button hx-get="/save" hx-target="#screen">{{ t("review.to_save") }}</button>
+{% endif %}
+<p id="change-note">{{ t("change.note") }}</p>
+<button class="secondary" aria-describedby="change-note" hx-post="/change" hx-target="#screen">{{ t("change") }}</button>
+{% include "bar.html" %}
