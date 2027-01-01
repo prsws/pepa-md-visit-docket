@@ -1,4 +1,4 @@
-{% from "macros.html" import copied %}
+{% from "macros.html" import check, copied, details as heading_details %}
 {% set details = d.status.details %}
 {% set rows = d.copied|selectattr("kind", "equalto", "row")|list %}
 {% set notes = d.copied|selectattr("kind", "equalto", "note")|list %}
@@ -12,17 +12,14 @@
 <p><strong>{{ t("results.same", **details) }}</strong></p>
 {% endif %}
 {% for item in d.copied if item.kind == "heading" %}
-<dl class="heading">
-  {% for name in ("patient", "service_date", "origin", "exam", "physician", "signed_by") if name in item.fields %}
-  <div><dt>{{ t("heading." + name) }}</dt><dd>{{ copied(item.fields[name]) }}</dd></div>
-  {% endfor %}
-</dl>
+{{ heading_details(item.fields) }}
+<p>{{ check(item, back_to) }}</p>
 {% endfor %}
 {% if notes %}
 <p>{{ t("results.notes") }}</p>
 <ul>
   {% for note in notes %}
-  <li>{{ t("results.page", page=note.page) }}, {{ copied(note.fields.where) }}: {{ copied(note.fields.text) }}</li>
+  <li>{{ t("results.page", page=note.page) }}, {{ copied(note.fields.where) }}: {{ copied(note.fields.text) }} {{ check(note, back_to) }}</li>
   {% endfor %}
 </ul>
 {% endif %}
@@ -34,6 +31,7 @@
 {% for paragraph in s.fields.paragraphs %}
 <p class="copied" translate="no">{{ paragraph }}</p>
 {% endfor %}
+<p>{{ check(s, back_to) }}</p>
 {% endfor %}
 {% else %}
 <h5>{{ t("role." + part.role) }}</h5>
@@ -51,7 +49,7 @@
 <table>
   <thead>
     <tr>
-      {% for column in ("test_name", "value", "unit", "reference_range", "flag", "page") %}
+      {% for column in ("test_name", "value", "unit", "reference_range", "flag", "page", "mark") %}
       <th scope="col">{{ t("row." + column) }}</th>
       {% endfor %}
     </tr>
@@ -65,6 +63,7 @@
       <td>{{ copied(item.fields.reference_range) }}</td>
       <td>{{ copied(item.fields.flag, "none_printed") }}</td>
       <td>{{ item.page }}</td>
+      <td>{{ check(item, back_to) }}</td>
     </tr>
     {% endfor %}
   </tbody>

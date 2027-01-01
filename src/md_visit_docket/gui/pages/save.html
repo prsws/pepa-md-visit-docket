@@ -1,9 +1,26 @@
+{% from "macros.html" import copied, name %}
 {% with current = "save" %}{% include "steps.html" %}{% endwith %}
 <p>{{ t("save.file", file=file) }}</p>
 <p>{{ t("review.check") }}</p>
 {% for group in groups if group.name == "unfinished" %}
 <p>{{ t("save.unfinished", count=group.found|length) }}</p>
 {% endfor %}
+{% if counts.count %}
+<p>{{ t.checked(counts) }}.</p>
+{% endif %}
+{% if counts.wrong %}
+<section id="wrong" aria-labelledby="wrong-title">
+<p id="wrong-title"><strong>{{ t("save.wrong", count=counts.wrong) }}</strong></p>
+<ul>
+  {% for d in documents %}
+  {% for item in d.copied if item.mark == "differs" %}
+  <li>{{ t("document", number=d.position, name=d.name) }}, {{ t("save.page", page=item.page) }}: {{ name(item) }}
+    <button class="outline" hx-get="/compare/{{ item.id }}" hx-target="#screen">{{ t("compare") }}</button></li>
+  {% endfor %}
+  {% endfor %}
+</ul>
+</section>
+{% endif %}
 <button hx-post="/save" hx-target="#saved">{{ t("save") }}</button>
 <div id="saved" role="status">
 {% if state.saved %}{% include "saved.html" %}{% endif %}

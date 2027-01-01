@@ -1,6 +1,7 @@
 """The web application: who may ask, what every answer carries, and the pages."""
 import datetime
 import functools
+import io
 import ipaddress
 import json
 import re
@@ -15,17 +16,19 @@ from jinja2 import StrictUndefined
 from werkzeug.exceptions import HTTPException, NotFound
 
 from md_visit_docket.endpoint import is_local
-from md_visit_docket.gui.review import attention
+from md_visit_docket.gui.review import attention, counted, find
 from md_visit_docket.gui.runs import (
     CHOOSING, FORMATS, MOST_FILE_BYTES, MOST_FILES, MOST_PAGES, MOST_RUN_BYTES, MOST_RUNS, REVIEW, WARNING,
     NoRun, Refused, Runs, TooManyRuns, check_file)
 from md_visit_docket.gui.words import Words
 from md_visit_docket.gui.worker import Worker, is_disk_full
-from md_visit_docket.pdftext import count_pages
+from md_visit_docket.pdftext import count_pages, draw_page
 
 COOKIE = "md-visit-docket-run"
 PROBE = "md-visit-docket-cookies"  # set by the page, to know that the browser keeps cookies
 COOKIE_LIFE = 24 * 60 * 60  # longer than a run without use, so that a long one can be found again
+MARKS = {"matches": "matches", "differs": "differs", "none": None}
+SIZES = {"fit": 1500, "150": 2250, "200": 3000}  # of a page's picture: pixels on its longer side
 MOST_BYTES = MOST_FILE_BYTES + 1_000_000  # of a request: a file and what goes around it
 
 HEADERS = {
@@ -159,7 +162,8 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
         if state["stage"] == REVIEW:
             run.add_results(documents)
             groups = attention(documents, json.loads(state["patients"] or "[]"))
-        return dict(screen=screen, run=run, state=state, documents=documents, groups=groups,
+        return dict(screen=screen, run=run, state=state, documents=documents, groups=groups, back_to=None,
+                    counts=counted(documents) if state["stage"] == REVIEW else None,
                     bytes=sum(d["bytes"] for d in documents),
                     formats=", ".join(f[1:].upper() for f in FORMATS), accept=",".join(FORMATS),
                     limits=dict(files=MOST_FILES, file=MOST_FILE_BYTES // 1_000_000, run=MOST_RUN_BYTES // 1_000_000,
@@ -170,10 +174,11 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
         context = {**screen_of(run), **more}
         return render_template(screen or context["screen"], **context)
 
-    def ask_first(what):
-        """Before something that cannot be undone, when "Save docket" has not been
-        pressed. In its own place: a page that refreshes itself does not take it away."""
-        response = make_response(render_template("ask.html", what=what))
+    def ask_first(what, saved=True, marks=0):
+        """Before something that cannot be undone. saved: whether "Save docket" was
+        pressed. marks: how many will be lost. In its own place: a page that refreshes
+        itself does not take it away."""
+        response = make_response(render_template("ask.html", what=what, saved=saved, marks=marks))
         response.headers.update({"HX-Retarget": "#ask", "HX-Reswap": "innerHTML"})
         return response
 
@@ -312,7 +317,10 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
     def read():
         """"Read the documents", and "Run again" after that."""
         run, options = run_or_not_found(), None
-        if run.stage == CHOOSING:
+        stage = run.stage
+        if stage == REVIEW and "sure" not in request.form and (marks := run.marks()):
+            return ask_first("read", marks=marks)
+        if stage == CHOOSING:
             options = _options()
             pages = sum(count_pages(run.copy_of(d)) for d in run.documents)
             if pages > MOST_PAGES:
@@ -342,17 +350,67 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
 
     @app.get("/review")
     def back_to_review():
-        """The button in Save. Unlike /screen, it is use, and announces nothing."""
+        """The button in Save and in Compare. Unlike /screen, it is use, and announces nothing."""
         run = run_or_not_found()
         run.used(runs.clock())
-        return show(run)
+        return show(run, back_to=request.args.get("item", type=int))
+
+    # --- comparing ---
+
+    def compare(run, number, page, size):
+        """An item beside a page of its source: its own page, unless another is asked for."""
+        context = screen_of(run)
+        found = find(context["documents"], number) if run.stage == REVIEW else None
+        if found is None:
+            raise Refused("refused.no_item")
+        document, place = found
+        items, pages = document["copied"], int(document["page_count"])
+        page = page or items[place]["page"]
+        if size not in SIZES or not 1 <= page <= pages:
+            abort(404)
+        return render_template("compare.html", **{
+            **context, "d": document, "item": items[place], "place": place + 1, "items": items, "sizes": list(SIZES),
+            "page": page, "pages": pages, "size": size,
+            "previous": items[place - 1] if place else None,
+            "next": items[place + 1] if place + 1 < len(items) else None})
+
+    @app.get("/compare/<int:number>")
+    def compare_screen(number):
+        run = run_or_not_found()
+        run.used(runs.clock())
+        return compare(run, number, request.args.get("page", type=int), request.args.get("size", "fit"))
+
+    @app.post("/compare/<int:number>/<any(matches, differs, none):mark>")
+    def mark_item(number, mark):
+        run = run_or_not_found()
+        run.mark(number, MARKS[mark], runs.clock())
+        return compare(run, number, request.form.get("page", type=int), request.form.get("size", "fit"))
+
+    @app.get("/picture/<int:document>/<int:page>/<size>")
+    def picture(document, page, size):
+        """A page, drawn now and kept nowhere. The PDF itself is never sent."""
+        run = run_or_not_found()
+        found = next((d for d in run.documents if d["position"] == document), None)
+        if found is None or size not in SIZES or run.stage != REVIEW:
+            abort(404)
+        try:
+            with worker.pdf:
+                drawn = draw_page(run.copy_of(found), page, SIZES[size])
+        except FileNotFoundError:
+            raise NoRun from None  # deleted meanwhile
+        if drawn is None:
+            abort(404)
+        sent = io.BytesIO()
+        drawn.save(sent, "PNG")
+        return Response(sent.getvalue(), content_type="image/png")
 
     @app.post("/change")
     def change_sources():
         run = run_or_not_found()
         state = run.state
-        if state["docket"] and not state["saved"] and "sure" not in request.form:
-            return ask_first("change")
+        saved, marks = bool(state["saved"] or not state["docket"]), run.marks()
+        if (marks or not saved) and "sure" not in request.form:
+            return ask_first("change", saved, marks)
         run.change_sources(runs.clock())
         return show(run)
 
@@ -386,7 +444,7 @@ def create_app(runs: Runs, port: int, worker: Worker, words: Words | None = None
         """While a document is read, it works as "Cancel" first."""
         run = run_or_not_found()
         if not run.state["saved"] and "sure" not in request.form:
-            return ask_first("finish")
+            return ask_first("finish", saved=False)
         if not run.cancel(runs.clock(), finish=True):
             return show(run)
         runs.delete(run)

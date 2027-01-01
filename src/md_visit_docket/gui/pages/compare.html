@@ -1,0 +1,67 @@
+{% from "macros.html" import copied, details, name %}
+{% with current = "review", heading = "compare" %}{% include "steps.html" %}{% endwith %}
+<p>{{ t("document", number=d.position, name=d.name) }}</p>
+<div id="compare">
+<section id="source" aria-labelledby="source-title">
+  <h3 id="source-title" tabindex="-1">{{ t("compare.page", page=page, pages=pages) }}</h3>
+  {% if page != item.page %}
+  <p role="status">{{ t("compare.other_page", page=item.page) }}</p>
+  {% endif %}
+  <div class="buttons">
+    <div role="group" aria-label="{{ t("compare.size") }}">
+      {% for one in sizes %}
+      <button class="outline" id="size-{{ one }}" aria-pressed="{{ "true" if one == size else "false" }}" hx-get="/compare/{{ item.id }}?page={{ page }}&amp;size={{ one }}" hx-target="#screen" hx-swap="innerMorph">{{ t("compare.size_" + one) }}</button>
+      {% endfor %}
+    </div>
+    {% if pages > 1 %}
+    <div role="group" aria-label="{{ t("compare.other_pages") }}">
+      <button class="outline" id="page-before"{% if page == 1 %} disabled{% endif %} hx-get="/compare/{{ item.id }}?page={{ page - 1 }}&amp;size={{ size }}" hx-target="#screen" hx-swap="innerMorph">{{ t("compare.page_before") }}</button>
+      <button class="outline" id="page-after"{% if page == pages %} disabled{% endif %} hx-get="/compare/{{ item.id }}?page={{ page + 1 }}&amp;size={{ size }}" hx-target="#screen" hx-swap="innerMorph">{{ t("compare.page_after") }}</button>
+      {% if page != item.page %}
+      <button class="outline" id="page-own" hx-get="/compare/{{ item.id }}?size={{ size }}" hx-target="#screen" hx-swap="innerMorph">{{ t("compare.page_own", page=item.page) }}</button>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  <p id="not-drawn" role="alert" hidden>{{ t("compare.not_drawn") }}</p>
+  {# Its id has the page, so that another page is another frame, which begins at its top. #}
+  <div class="frame size-{{ size }}" id="frame-{{ d.position }}-{{ page }}" role="region" tabindex="0" aria-labelledby="source-title">
+    <img src="/picture/{{ d.position }}/{{ page }}/{{ size }}" alt="{{ t("compare.picture", page=page, number=d.position, name=d.name) }}">
+  </div>
+</section>
+<section id="item" aria-labelledby="item-title">
+  <h3 id="item-title" tabindex="-1">{{ t("compare.item", place=place, count=items|length) }}: {{ name(item) }}</h3>
+  {% if item.kind == "heading" %}
+  {{ details(item.fields) }}
+  {% elif item.kind == "note" %}
+  <p>{{ copied(item.fields.where) }}:</p>
+  <p class="copied" translate="no">{{ item.fields.text }}</p>
+  {% elif item.kind == "section" %}
+  {% if item.fields.heading|upper != item.fields.role|upper %}
+  <p>{{ t("role.printed_as", heading=item.fields.heading) }}</p>
+  {% endif %}
+  {% for paragraph in item.fields.paragraphs %}
+  <p class="copied" translate="no">{{ paragraph }}</p>
+  {% endfor %}
+  {% else %}
+  <dl class="heading">
+    {% for field in ("test_name", "value", "unit", "reference_range", "flag") %}
+    <div><dt>{{ t("row." + field) }}</dt><dd>{{ copied(item.fields[field], "none_printed" if field == "flag" else "not_printed") }}</dd></div>
+    {% endfor %}
+  </dl>
+  {% endif %}
+  <p id="question">{{ t("compare.question") }} <strong role="status">{{ t("mark." + (item.mark or "none")) }}</strong></p>
+  <div class="buttons" role="group" aria-labelledby="question">
+    {% for mark in ("matches", "differs", "none") %}
+    <button class="outline" id="mark-{{ mark }}" aria-pressed="{{ "true" if mark == (item.mark or "none") else "false" }}" hx-post="/compare/{{ item.id }}/{{ mark }}" hx-vals='{"page": "{{ page }}", "size": "{{ size }}"}' hx-target="#screen" hx-swap="innerMorph">{{ t("mark." + mark) }}</button>
+    {% endfor %}
+  </div>
+  <div class="buttons">
+    <button id="item-before"{% if previous %} hx-get="/compare/{{ previous.id }}?size={{ size }}"{% else %} disabled{% endif %} hx-target="#screen" hx-swap="innerMorph">{{ t("compare.previous") }}</button>
+    <button id="item-after"{% if next %} hx-get="/compare/{{ next.id }}?size={{ size }}"{% else %} disabled{% endif %} hx-target="#screen" hx-swap="innerMorph">{{ t("compare.next") }}</button>
+    <button id="item-back" class="secondary" hx-get="/review?item={{ item.id }}" hx-target="#screen">{{ t("save.back") }}</button>
+  </div>
+  <p>{{ t.checked(counts) }}. {{ t("compare.only_here") }}</p>
+</section>
+</div>
+{% include "bar.html" %}

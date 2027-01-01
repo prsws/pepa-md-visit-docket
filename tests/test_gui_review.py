@@ -240,7 +240,7 @@ def test_reading_again_leaves_nothing_of_the_first_time(person, make_pdf):
     for _ in range(2):
         person.read_all()
         page = person.get("/").text
-        assert "Rejected (1)" in page and page.count(">HEMOGLOBIN<") == 1
+        assert "Rejected (1)" in page and page.count('class="copied" translate="no">HEMOGLOBIN<') == 1
 
 
 def test_the_lab_graphic_is_explained_only_for_that_lab(person, lab, other_lab):
@@ -283,7 +283,7 @@ def test_empty_cells_are_not_mistaken_for_printed_ones(runs, make_pdf):
     person.send("1.pdf", make_pdf("x.pdf", lab_page(rows=[("Glucosa", "104", "", "", "")])).read_bytes())
     person.read_all()
     page = person.get("/").text
-    assert section(page, 1).endswith(f"Glucosa 104 {NOT_PRINTED} {NOT_PRINTED} {NONE_PRINTED} 1 Back to the documents")
+    assert section(page, 1).endswith(f"Glucosa 104 {NOT_PRINTED} {NOT_PRINTED} {NONE_PRINTED} 1 Not checked Compare Glucosa Back to the documents")
     assert f"<em>{NONE_PRINTED}</em>" in page
 
 

@@ -30,3 +30,25 @@ p.copied { border-left: 0.25rem solid currentColor; padding-left: 1rem; }
 .wide thead th { position: sticky; top: 0; background: var(--pico-background-color); }
 @media (min-width: 1024px) { .wide { overflow-x: visible; } }
 @media (max-width: 1023px) { .wide { max-height: 80vh; overflow: auto; } }
+/* An item and the page it was copied from: one above the other, or side by side where it fits. */
+.check { white-space: nowrap; }
+.check button, .buttons button, #wrong button { padding: 0.25rem 0.75rem; margin: 0 0.25rem 0.25rem 0; width: auto; }
+.buttons { display: flex; flex-wrap: wrap; gap: 0 1.5rem; margin-bottom: 0.5rem; }
+.buttons [role="group"] { margin: 0; width: auto; }
+.buttons[role="group"] { gap: 0; width: auto; }
+.buttons button { flex: none; }
+/* Pico puts one ring around a whole group, which does not say where the focus is. */
+.buttons[role="group"], .buttons [role="group"] { box-shadow: none; }
+.buttons button:focus-visible { outline: 3px solid var(--pico-color); outline-offset: 1px; z-index: 2; }
+#item .heading { grid-template-columns: 1fr; gap: 0.25rem; }
+#item .heading div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); }
+.buttons [aria-pressed="true"] { text-decoration: underline; text-underline-offset: 0.3em; border-width: 3px; font-weight: bold; }
+.frame { overflow: auto; height: 45vh; border: 1px solid currentColor; background: #fff; }
+.frame img { display: block; max-width: none; height: auto; }
+.frame.size-fit img { width: 100%; }
+.frame.size-150 img { width: 150%; }
+.frame.size-200 img { width: 200%; }
+@media (min-width: 1024px) {
+  #compare { display: grid; grid-template-columns: minmax(0, 3fr) minmax(18rem, 2fr); gap: 2rem; }
+  .frame { height: 70vh; }
+}

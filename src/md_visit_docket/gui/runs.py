@@ -61,11 +61,12 @@ create table document (
     outline text                          -- of a reading: what is said of each part, as JSON
 );
 create table item (                       -- everything copied that the docket shows
-    id integer primary key,               -- in the order of the docket
+    id integer primary key autoincrement, -- in the order of the docket, and never used again
     document integer not null,            -- its position
     page integer not null,
     kind text not null,                   -- heading, note, row or section
-    fields text not null                  -- as printed, as JSON
+    fields text not null,                 -- as printed, as JSON
+    mark text                             -- by the user: matches, differs, or nothing yet
 );
 create table rejected (
     id integer primary key,
@@ -371,6 +372,18 @@ class Run:
             if self._stage(db) != REVIEW or not db.execute("select docket from run").fetchone()[0]:
                 raise Refused("refused.no_docket")
             db.execute("update run set saved = 1, last_used = ?", (now,))
+
+    def mark(self, number: int, mark: str | None, now: float) -> None:
+        """What the user says of one copy. Nothing else changes."""
+        with self.database() as db:
+            if not db.execute("update item set mark = ? where id = ?", (mark, number)).rowcount:
+                raise Refused("refused.no_item")
+            db.execute("update run set last_used = ?", (now,))
+
+    def marks(self) -> int:
+        """How many items have one."""
+        with self.database() as db:
+            return db.execute("select count(mark) from item").fetchone()[0]
 
     def change_sources(self, now: float) -> None:
         """Back to choosing, with the files and the options. What was read is dropped."""

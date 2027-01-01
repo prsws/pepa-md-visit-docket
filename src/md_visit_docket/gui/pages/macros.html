@@ -14,3 +14,28 @@
 {% macro link(d) -%}
 <a href="#{{ "results" if d.status.code == "transcribed" else "document" }}-{{ d.position }}">{{ t("document", number=d.position, name=d.name) }}</a>
 {%- endmacro %}
+
+{# The mark of an item, and the button that opens it beside its source. #}
+{% macro check(item, back_to) -%}
+<span class="check">{{ t("mark." + (item.mark or "none")) }}
+<button class="outline" id="item-{{ item.id }}" hx-get="/compare/{{ item.id }}" hx-target="#screen"{% if item.id == back_to %} data-return{% endif %}>{{ t("compare") }}<span class="only-read-aloud"> {{ name(item) }}</span></button></span>
+{%- endmacro %}
+
+{# What to call an item, in a list or to someone who cannot see the row. #}
+{% macro name(item) -%}
+{%- if item.kind == "row" -%}
+<span translate="no">{{ item.fields.test_name }}</span>
+{%- elif item.kind == "section" -%}
+{{ t("role." + item.fields.role) }}
+{%- else -%}
+{{ t("item." + item.kind) }}
+{%- endif -%}
+{%- endmacro %}
+
+{% macro details(fields) -%}
+<dl class="heading">
+  {% for name in ("patient", "service_date", "origin", "exam", "physician", "signed_by") if name in fields %}
+  <div><dt>{{ t("heading." + name) }}</dt><dd>{{ copied(fields[name]) }}</dd></div>
+  {% endfor %}
+</dl>
+{%- endmacro %}

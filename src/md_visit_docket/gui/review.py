@@ -57,6 +57,21 @@ def to_keep(documents, findings: bool) -> list[dict]:
             for d in documents]
 
 
+def counted(documents: list[dict]) -> dict:
+    """How many items there are, how many have a mark, and how many do not match."""
+    marks = [item["mark"] for d in documents for item in d["copied"]]
+    return {"count": len(marks), "checked": sum(m is not None for m in marks), "wrong": marks.count("differs")}
+
+
+def find(documents: list[dict], number: int) -> tuple[dict, int] | None:
+    """The document of an item, and the item's place in it."""
+    for d in documents:
+        for place, item in enumerate(d["copied"]):
+            if item["id"] == number:
+                return d, place
+    return None
+
+
 def attention(documents: list[dict], patients: list) -> list[dict]:
     """The groups that have something, each with its documents."""
     groups = {name: [] for name in ORDER}

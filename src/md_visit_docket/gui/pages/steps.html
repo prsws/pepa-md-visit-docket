@@ -5,4 +5,4 @@
     {% endfor %}
   </ol>
 </nav>
-<h2 tabindex="-1">{{ t("steps." + current) }}</h2>
+<h2 tabindex="-1">{{ t("steps." + (heading|default(current))) }}</h2>
