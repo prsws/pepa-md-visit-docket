@@ -5,5 +5,5 @@ STATUS_NOT_IN_V1 = "Not transcribed in v1: not a blood or urine lab result"
 
 
 class StubExtractor:
-    def extract(self, doc, client) -> ExtractResult:
+    def extract(self, doc, client, asking=None) -> ExtractResult:
         return ExtractResult(status=STATUS_NOT_IN_V1)

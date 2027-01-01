@@ -2,6 +2,17 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## One function for the command and the web GUI
+
+Nothing changes for whoever uses the command: its docket, messages and exit codes are the same.
+
+- The steps of a run are joined in `make_docket()`, in the new `run.py`. It prints nothing and writes nothing. The command keeps the arguments, the messages, the exit codes and the writing of the file.
+- It reports progress by document and by page, can be asked to stop, and holds a lock only while a PDF is open.
+- It returns every document as it was read, with the docket's text or the reason why there is none.
+- The name to show can be different from the file's own.
+- 395 tests, all on invented files. Also, the command before and after the change gave the same exit code, screen, docket and requests in 1,320 combinations of invented files, model answers and options.
+- Spec v0.13 describes this, in section 27.
+
 ## Small faults fixed before the web GUI
 
 - The model is reached directly. A proxy set on the computer is ignored; before, page text could go through it. Other network settings taken from the environment, such as `SSL_CERT_FILE`, are ignored too.

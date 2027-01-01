@@ -32,7 +32,7 @@ def test_the_model_client_uses_no_proxy(monkeypatch):
 
 @pytest.mark.parametrize("make_it", [lambda path: None, lambda path: path.write_text("a file")])
 def test_a_missing_output_folder_stops_before_any_reading(make_pdf, tmp_path, capsys, monkeypatch, make_it):
-    monkeypatch.setattr("md_visit_docket.cli.read_all", lambda paths: pytest.fail("a PDF was read"))
+    monkeypatch.setattr("md_visit_docket.pdftext.read_pdf", lambda path: pytest.fail("a PDF was read"))
     folder, fake = tmp_path / "nowhere", FakeModel()
     make_it(folder)
     assert _run(make_pdf("1.pdf"), "-o", folder / "d.md", fake=fake) == 2

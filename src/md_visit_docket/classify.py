@@ -148,7 +148,10 @@ def process(doc, client) -> Processed:
     return process_without_model(doc) or process_with_model(doc, client)
 
 
-def process_with_model(doc, client) -> Processed:
+def process_with_model(doc, client, asking=lambda page: None) -> Processed:
+    """asking: told before each question which page it is about, or 0 when it
+    is what kind of document this is."""
+    asking(0)
     try:
         reply = client.ask(CLASSIFY_ID, CLASSIFY_PROMPT,
                            classify_message(doc.page_count, doc.pages[0]),
@@ -172,7 +175,7 @@ def process_with_model(doc, client) -> Processed:
                                          'not printed beside a word such as "Patient"'))
         else:
             setattr(row, row_field, value)
-    result = extractor_for(reply.doc_type).extract(doc, client)
+    result = extractor_for(reply.doc_type).extract(doc, client, asking)
     row.status = result.status
     notice = ""
     if result.status == STATUS_TRANSCRIBED:  # what was not read is announced, as a template does
