@@ -1,5 +1,5 @@
 """One document through the pipeline (spec section 5): text-layer check, then
-the lab templates, which need no model. Only a document no template recognizes
+the templates, which need no model. Only a document no template recognizes
 goes to the model: classification, copied fields checked word for word, then
 its extractor."""
 from dataclasses import dataclass, field
@@ -18,8 +18,8 @@ from md_visit_docket.extractors import extractor_for
 from md_visit_docket.extractors.lab import ResultRow
 from md_visit_docket.prompts import CLASSIFY_ID, CLASSIFY_PROMPT, classify_message
 from md_visit_docket.schemas import Classification
-from md_visit_docket.templates import NotReadable, read_with_template
-from md_visit_docket.verify import on_page
+from md_visit_docket.templates import NotReadable, Reading, read_with_template
+from md_visit_docket.verify import normalize, on_page
 
 # (field in the model's reply, field in the Documents row, label in Rejected)
 COPIED_FIELDS = (
@@ -37,6 +37,7 @@ class Processed:
     doc_type: str | None = None
     template: str = ""  # id of the lab template that read it
     notice: str = ""    # what the template could not read
+    reading: Reading | None = None  # an imaging study
 
 
 def _row(doc, **fields) -> DocumentRow:
@@ -47,6 +48,32 @@ def _row(doc, **fields) -> DocumentRow:
 def _range(low: str, high: str) -> str:
     """Two printed columns in one cell. A dash joins them; nothing else is added."""
     return f"{low} - {high}" if high else low
+
+
+def _notice(rejected) -> str:
+    if not rejected:
+        return ""
+    pages = sorted({item.page for item in rejected}, key=int)
+    return (f"{len(rejected)} item{'s' * (len(rejected) > 1)} not read, "
+            f"see page{'s' * (len(pages) > 1)} {', '.join(pages)}")
+
+
+def _from_reading(doc, reading) -> Processed:
+    """A template's reading as the docket shows it. Every text copied must be
+    in the page's own text, spaces aside, or nothing is shown."""
+    page = "".join(normalize("\n".join(doc.pages)).split())
+    texts = [reading.patient, reading.date_printed, reading.exam, reading.physician,
+             reading.signed_by, *(p for s in reading.sections for p in s.paragraphs)]
+    if not all("".join(normalize(t).split()) in page for t in texts):
+        return Processed(_row(doc, status="Not transcribed: the text copied does not match the page",
+                              patient=NOT_READ, service_date=NOT_READ, source=NOT_READ))
+    rejected = [RejectedItem(doc.name, f["page"], f["what"], f"not read: {f['reason']}")
+                for f in reading.flagged]
+    notice = _notice(rejected)
+    row = _row(doc, status=STATUS_TRANSCRIBED + (f"; {notice}" if notice else ""),
+               patient=reading.patient, service_date=reading.date_printed,
+               source=f"{reading.source} (from its logo)")
+    return Processed(row, rejected, [], "imaging_reading", reading.template, notice, reading)
 
 
 def _from_report(doc, report) -> Processed:
@@ -67,11 +94,7 @@ def _from_report(doc, report) -> Processed:
         what = f'Line "{f["printed_line"]}"' if f["printed_line"] else "Page"
         rejected.append(RejectedItem(doc.name, f["page"], what,
                                      f"not read: {f['reason']}"))
-    notice = ""
-    if rejected:
-        pages = sorted({item.page for item in rejected}, key=int)
-        notice = (f"{len(rejected)} item{'s' * (len(rejected) > 1)} not read, "
-                  f"see page{'s' * (len(pages) > 1)} {', '.join(pages)}")
+    notice = _notice(rejected)
     row = _row(doc, status=STATUS_TRANSCRIBED + (f"; {notice}" if notice else ""),
                patient=NOT_READ, source=report.lab,
                service_date=f"{report.date_printed} ({report.date_label})")
@@ -79,7 +102,7 @@ def _from_report(doc, report) -> Processed:
 
 
 def process_without_model(doc) -> Processed | None:
-    """A scan, or a report a lab template recognizes. None: the model is needed."""
+    """A scan, or a document a template recognizes. None: the model is needed."""
     if doc.hidden_text:
         return Processed(_row(doc, status=STATUS_HIDDEN_TEXT, patient=NOT_READ,
                               service_date=NOT_READ, source=NOT_READ))
@@ -90,7 +113,9 @@ def process_without_model(doc) -> Processed | None:
     except NotReadable as e:
         return Processed(_row(doc, status=f"Not transcribed: {e}", patient=NOT_READ,
                               service_date=NOT_READ, source=NOT_READ))
-    return _from_report(doc, report) if report else None
+    if report is None:
+        return None
+    return (_from_reading if isinstance(report, Reading) else _from_report)(doc, report)
 
 
 def process(doc, client) -> Processed:

@@ -1,5 +1,6 @@
-"""What every lab template shares: the result it returns, the ways it can
-refuse, and the helpers for reading dotted lines."""
+"""What the templates share: what they return (a Report of lab results or a
+Reading of an imaging study), the ways they can refuse, and the helpers for
+reading dotted lines."""
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -10,7 +11,7 @@ class NotReadable(Exception):
 
 
 class NotThisLab(NotReadable):
-    """The report is not from this template's lab: another template may try."""
+    """Not from this template's lab or clinic: another template may try."""
 
 
 class Unsafe(Exception):
@@ -27,6 +28,32 @@ class Report:
     rows: list = field(default_factory=list)     # test_name, value, unit, low, high, page, printed_line
     flagged: list = field(default_factory=list)  # page, reason, printed_line
     other: list = field(default_factory=list)    # (page, text) of lines that are not tests
+
+
+@dataclass
+class Section:
+    role: str        # one of ROLES
+    heading: str     # as printed, without the colon
+    paragraphs: list
+
+
+@dataclass
+class Reading:
+    """An imaging study as read by a radiologist. Text is copied word for word."""
+    template: str
+    source: str        # the clinic's name
+    patient: str       # this and the next five as printed
+    date_printed: str
+    exam: str
+    physician: str
+    signed_by: str     # empty when there is no signature line
+    sections: list = field(default_factory=list)  # Section
+    left_out: list = field(default_factory=list)  # headings known and not copied
+    flagged: list = field(default_factory=list)   # page, what, reason
+
+
+# What a Reading can hold, in the order the docket shows it.
+ROLES = ("Reason for exam", "Comparison", "Impression", "Findings")
 
 
 def plain(text):

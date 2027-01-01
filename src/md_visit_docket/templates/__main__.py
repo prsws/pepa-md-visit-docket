@@ -8,7 +8,7 @@ import sys
 from pathlib import Path
 
 from md_visit_docket.pdftext import read_pdf
-from md_visit_docket.templates import NotReadable, read_with_template
+from md_visit_docket.templates import NotReadable, Reading, read_with_template
 
 
 def main(argv) -> int:
@@ -29,7 +29,10 @@ def main(argv) -> int:
     if report is None:
         print("stopped: no template recognizes this report", file=sys.stderr)
         return 1
-    print(f"{report.template}: tests read: {len(report.rows)}   lines not read: {len(report.flagged)}")
+    if isinstance(report, Reading):
+        print(f"{report.template}: sections read: {len(report.sections)}   items not read: {len(report.flagged)}")
+    else:
+        print(f"{report.template}: tests read: {len(report.rows)}   lines not read: {len(report.flagged)}")
     for f in report.flagged:
         print(f"  page {f['page']}: {f['reason']}")
     return 0

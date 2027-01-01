@@ -1,9 +1,10 @@
 # pepa-md-visit-docket
 
-Reads the lab-result PDFs downloaded for a doctor visit and writes one
+Reads the PDFs downloaded for a doctor visit and writes one
 Markdown file, the docket: a list of the documents and a word-for-word
 transcription of their blood and urine test results, each value cited to its
-file and page.
+file and page. It also copies the impression from the readings of one imaging
+center, word for word.
 
 The PDFs stay the originals. The docket is their index and transcript.
 
@@ -16,13 +17,14 @@ The PDFs stay the originals. The docket is their index and transcript.
   test name and the value must be on the same printed line, and so must any
   unit, range or flag. Anything that fails is listed under **Rejected**,
   never corrected or kept quietly.
-- A report from a lab that has a template is read with fixed rules and no
-  model. Every other document goes to the model. See **Lab templates**.
+- A report from a lab or clinic that has a template is read with fixed rules and
+  no model. Every other document goes to the model. See **Templates**.
 - The model runs on the user's own network. The tool refuses any endpoint whose
   address is not private or loopback, and makes no other network call.
 - The PDFs are opened read-only and never changed.
-- Version 1 transcribes blood and urine lab results only. Other documents
-  (imaging, visit notes, referrals) are listed with "Not transcribed in v1".
+- The model transcribes blood and urine lab results only. Other documents (visit
+  notes, referrals, and imaging with no template) are listed with "Not
+  transcribed in v1".
   Scanned PDFs are not read, only listed: see **Scans**.
 
 ## Install
@@ -38,7 +40,7 @@ python3 -m venv .venv
 
 Tell it which model to use, once per shell (a name the endpoint lists on
 `/v1/models`). This is not needed when every report comes from a lab
-that has a template:
+or clinic that has a template:
 
 ```
 export PEPA_DOCKET_MODEL=qwen3.8-27b-4bit
@@ -59,27 +61,39 @@ Files are read in the order given. A folder is read in natural filename
 order (`2-labs.pdf` before `10-xray.pdf`), skipping hidden files and
 subfolders. An existing docket is never replaced without `--force`.
 
-## Lab templates
+## Templates
 
-A template holds the rules for reading one lab's printed layout. Templates are
-in `src/md_visit_docket/templates/`, one file per lab. The docket tries them on
+A template holds the rules for reading the printed layout of one lab or clinic.
+Templates are in `src/md_visit_docket/templates/`, one file each. The docket tries them on
 every PDF that has text, so there is nothing to choose:
 
-- **A template recognizes the report:** it copies the rows, and no model is used.
-  A line it cannot read safely is left out of the results, announced beside them,
+- **A template recognizes the report:** it copies the text, and no model is used.
+  Anything it cannot read safely is left out, announced beside the results,
   and listed under **Rejected** with its page and the reason.
-- **It is from a lab with a template, but the layout is different:** the report is
+- **It is from a known lab or clinic, but the layout is different:** the report is
   listed as "Not transcribed", with the reason. It is not passed to the model.
 - **No template recognizes it:** the model reads it, as before.
 
-Templates do not read the patient's name: that column says "(not read)". The date
-is shown with the words the lab prints beside it, for example "(Ordered On)".
+There are two so far:
 
-The only template so far is for Laboratorio Clínico Plaza Caparra
-(`lab_plaza_caparra.py`). Labs differ, so each person needs templates for their
-own. How to make one is not written yet.
+| Template | For | What it copies |
+|---|---|---|
+| `lab_plaza_caparra.py` | Laboratorio Clínico Plaza Caparra | Test results. The patient is "(not read)"; the date is shown with the words printed beside it, for example "(Ordered On)". |
+| `img_aiic.py` | Advanced Imaging & Interventional Center (AIIC) | The impression, reason for the exam and comparison, word for word, and the findings with `--findings`; the exam, date, patient, physician and who signed. |
 
-To try the templates on one report without writing a docket (the screen shows
+By default the docket does not reprint the findings of an imaging reading: it says
+that they are in the original report. Add `--findings` to include them, word for
+word.
+
+The AIIC page prints a PIN that opens the images, a record number and the date of
+birth. The template never copies them. If one appears where it is not expected, the
+reading is not transcribed. The template has only been checked on one-page
+readings, and stops on a longer one.
+
+Labs and clinics differ, so each person needs templates for their own. How to make
+one is not written yet.
+
+To try the templates on one document without writing a docket (the screen shows
 only counts, pages and reasons, never results):
 
 ```
@@ -102,7 +116,7 @@ scanner's guess, so a file with even one such page is also treated as a scan and
 none of it is read.
 
 A file that has real text on some pages and only a picture on others is not listed
-as a scan. A lab template announces the pages it could not read; the model route
+as a scan. A template announces the pages it could not read; the model route
 does not.
 
 ## Exit codes
