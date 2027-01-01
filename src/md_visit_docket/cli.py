@@ -25,6 +25,7 @@ from md_visit_docket.endpoint import (
 )
 from md_visit_docket.pdftext import read_all
 
+EXIT_SCANS = 4  # the docket was written, and some files are scans
 DEFAULT_ENDPOINT = "http://192.168.10.5:7999/v1"
 
 
@@ -118,7 +119,10 @@ def run(args, now, http, resolve, environ) -> int:
     write_docket(output, text)
     print(f"Docket written: {output} ({len(docs)} documents, "
           f"{len(rejected)} rejected)")
-    return 0
+    scans = [doc for doc in docs if doc.is_scan]
+    for doc in scans:  # one per line, for a later step that decodes scans
+        print(f"Scan: {doc.path.absolute()}")
+    return EXIT_SCANS if scans else 0
 
 
 def main(argv=None, now=None, http=None, resolve=None, environ=None) -> int:

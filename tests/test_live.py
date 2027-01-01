@@ -21,7 +21,7 @@ def test_live_synthetic_lab_report(make_pdf, tmp_path):
     scan = make_pdf("02-scan.pdf", scanned_page())
     out = tmp_path / "docket.md"
     assert cli.main([str(labs), str(scan), "-o", str(out),
-                     "--visit-date", "2026-11-12"]) == 0
+                     "--visit-date", "2026-11-12"]) == 4  # one is a scan
     text = out.read_text()
     print("\n" + text)
     assert "| 1 | 01-labs.pdf |" in text and "| Transcribed |" in text

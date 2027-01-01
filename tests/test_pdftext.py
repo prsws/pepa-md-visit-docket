@@ -3,7 +3,14 @@ import hashlib
 
 import pytest
 
-from conftest import lab_page, scanned_page, text_page
+from conftest import (
+    invisible_text,
+    lab_page,
+    picture,
+    scan_with_text,
+    scanned_page,
+    text_page,
+)
 from md_visit_docket.collect import InputError
 from md_visit_docket.pdftext import read_all, read_pdf
 
@@ -49,6 +56,74 @@ def test_a_little_text_is_still_no_text_layer(make_pdf):
 
 def test_lab_page_has_a_text_layer(make_pdf):
     assert read_pdf(make_pdf("labs.pdf")).has_text_layer is True
+
+
+LINES = ["INVENTED TEXT, NOT FROM A REAL REPORT"] * 5
+
+
+def _covered_text(pdf):
+    text_page(LINES)(pdf)
+    picture(pdf)  # drawn over the text
+
+
+def _tilted(pdf):
+    text_page(LINES)(pdf)
+    pdf.saveState()
+    pdf.rotate(1)
+    picture(pdf, -10, -10, 640, 820)
+    pdf.restoreState()
+
+
+def _strips(pdf):
+    for n in range(4):
+        picture(pdf, 0, n * 198, 612, 198)
+    invisible_text(pdf, LINES)
+
+
+def _nested(pdf):
+    """Picture and hidden text each inside a form, as some tools store them."""
+    pdf.beginForm("page")
+    picture(pdf, 0, 0, 306, 396)
+    pdf.endForm()
+    pdf.beginForm("words")
+    invisible_text(pdf, LINES)
+    pdf.endForm()
+    pdf.saveState()
+    pdf.scale(2, 2)
+    pdf.doForm("page")
+    pdf.restoreState()
+    pdf.doForm("words")
+
+
+@pytest.mark.parametrize("page", [scan_with_text(LINES), _covered_text, _tilted, _strips, _nested])
+def test_text_behind_a_page_sized_picture_is_a_scan(make_pdf, page):
+    doc = read_pdf(make_pdf("scan.pdf", page))
+    assert doc.has_text_layer and doc.hidden_text and doc.is_scan
+
+
+def test_one_such_page_is_enough(make_pdf):
+    assert read_pdf(make_pdf("mixed.pdf", lab_page(), scan_with_text(LINES))).is_scan
+
+
+def _on_background(pdf):
+    picture(pdf)
+    text_page(LINES)(pdf)
+
+
+def _watermark(pdf):
+    text_page(LINES)(pdf)
+    picture(pdf, see_through=True)
+
+
+def _logo(pdf):
+    text_page(LINES)(pdf)
+    picture(pdf, 72, 740, 120, 40)
+    invisible_text(pdf, ["INVISIBLE, BUT NO SCAN"])
+
+
+@pytest.mark.parametrize("page", [text_page(LINES), _on_background, _watermark, _logo])
+def test_a_clean_download_is_not_a_scan(make_pdf, page):
+    assert not read_pdf(make_pdf("clean.pdf", page)).is_scan
 
 
 def test_owner_password_only_opens(make_encrypted_pdf):

@@ -2,6 +2,15 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Scans are flagged for a separate step
+
+- New exit code 4: the docket was written, and at least one file is a scan. Before, this was 0.
+- Each scan is listed on the screen as `Scan: ` and its full path, one per line. Decoding scans is left to a separate process, not built yet.
+- A page-sized picture with hidden text behind it is treated as a scan, and the file is not read: that text is a scanner's guess. Text on top of a background picture, or under a see-through watermark, is still read.
+- `pypdfium2`, already installed with `pdfplumber`, is now used directly and pinned.
+- Spec v0.6 records this (section 21).
+- 206 tests. On 11 real reports checked by hand, outside this repo: 133 readings exact, none called a scan. One real scan: flagged.
+
 ## Lab templates — Plaza Caparra, used automatically
 
 - New `templates/` folder: one file per lab, fixed rules, no model. The first is `lab_plaza_caparra.py`, built and tested outside this repo; its reading rules are unchanged. `common.py` has the shared helpers.
