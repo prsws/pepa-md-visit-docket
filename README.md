@@ -156,6 +156,10 @@ The docket says so when something may be missing, repeated or mixed up:
   line that looks like a test and that the model did not copy. Each is listed under
   **Rejected**. A test the model leaves out is not always noticed when its result is a
   word, such as "Negative".
+- **Form boxes and added notes:** some PDFs have boxes to type in, choose from or tick,
+  or notes that someone wrote on top with a viewer such as Preview. Neither is read.
+  Each page that has any is listed under **Rejected**, with how many. Compare in the web
+  GUI does not show all of them, so the original has to be opened.
 - **Also printed by the lab:** comments and the like, and how many in the Status
   column.
 - **Not repeated:** the same file given twice is copied once. The same results in two

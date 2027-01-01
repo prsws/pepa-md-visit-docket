@@ -14,6 +14,7 @@ from md_visit_docket.classify import (
     needs_model,
     process_with_model,
     process_without_model,
+    say_unread,
 )
 from md_visit_docket.codes import TRANSCRIBED, Coded, reason
 from md_visit_docket.collect import InputError
@@ -99,7 +100,8 @@ class _Caller:
             yield
         self.progress(Progress(number, WAITING))
 
-    def done(self, number: int, processed: Processed) -> Processed:
+    def done(self, number: int, doc, processed: Processed) -> Processed:
+        processed = say_unread(doc, processed)
         self.progress(Progress(number, DONE, status=processed.row.status))
         return processed
 
@@ -116,7 +118,7 @@ def _read_without_model(docs, caller) -> list[Processed | None]:
         if result is None:
             with caller.opening(i + 1):
                 result = process_without_model(doc)
-        processed.append(result and caller.done(i + 1, result))
+        processed.append(result and caller.done(i + 1, doc, result))
     return processed
 
 
@@ -135,11 +137,11 @@ def _read_with_model(processed, docs, start_client, caller):
         try:
             if problem is None:
                 client = client or start_client()
-                processed[i] = caller.done(i + 1, process_with_model(doc, client, asking))
+                processed[i] = caller.done(i + 1, doc, process_with_model(doc, client, asking))
                 continue
         except tuple(NO_MODEL) as e:
             problem = e
-        processed[i] = caller.done(i + 1, needs_model(doc, NO_MODEL[type(problem)]))
+        processed[i] = caller.done(i + 1, doc, needs_model(doc, NO_MODEL[type(problem)]))
     return client, problem
 
 

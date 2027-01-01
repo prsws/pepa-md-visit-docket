@@ -239,6 +239,8 @@
   "reason.line_not_all_copied": "also printed on the line of \"{test}\" and not copied: \"{left}\"",
   "reason.line_left_out": "the model did not copy it: it may be a test",
   "reason.page_no_text": "no text on this page: it may be a scan",
+  "reason.form_not_read": "{count} filled in and not read: use the original",
+  "reason.note_not_read": "{count} written on top of the page and not read: use the original",
   "reason.report_no_text": "no text in the file: it may be a scan",
   "reason.report_other_layout": "the column headings were not found: the layout is different",
   "reason.report_date_not_real": "the date under '{label}' is not a real date",

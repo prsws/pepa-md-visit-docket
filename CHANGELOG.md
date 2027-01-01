@@ -2,6 +2,14 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The docket says when form boxes or added notes were not read
+
+- A PDF can have boxes to type in, choose from or tick, and notes that a person wrote on top with a viewer. Neither is read. The docket now says so, in the command and in the web GUI: in the Status column, above the results, and under Rejected with the page and how many.
+- Their words are not shown, and are not sent to the model.
+- Dockets of PDFs without them do not change.
+- 708 tests, all on invented files.
+- Spec v0.19 describes this, in section 33.
+
 ## The web GUI puts each value beside its source
 
 - "Compare" shows an item and the whole page it was copied from, side by side, in three sizes. "Previous" and "Next" go through the document.

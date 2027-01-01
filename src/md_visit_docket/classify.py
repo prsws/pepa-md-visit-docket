@@ -103,6 +103,27 @@ def _not_read(doc, why: Coded, unfinished: str = "") -> Processed:
                           source=NOT_READ), unfinished=unfinished)
 
 
+def say_unread(doc, processed: Processed) -> Processed:
+    """Add to Rejected each page with filled form boxes or with notes on top, on
+    either route. What is in them is not repeated."""
+    if processed.row.status.code == "same_file":  # said at the first one
+        return processed
+    found = [RejectedItem(doc.name, str(page), what, why)
+             for page in sorted({*doc.forms, *doc.notes})
+             for what, why in (
+                 ("Form boxes", page in doc.forms and reason("form_not_read", count=doc.forms[page])),
+                 ("Added notes", page in doc.notes and reason("note_not_read", count=doc.notes[page])))
+             if why]
+    processed.rejected += found
+    status = processed.row.status
+    if found and status.code == TRANSCRIBED:
+        items = status.details["items"] + len(found)
+        pages = sorted({*status.details["pages"], *_pages(found)})
+        processed.row.status = transcribed(**{**status.details, "items": items, "pages": pages})
+        processed.notice = not_read(items, pages)
+    return processed
+
+
 def needs_model(doc, why: Coded) -> Processed:
     """A document no template recognizes, when there is no model to read it."""
     return _not_read(doc, status("needs_model", reason=why), NEEDS_MODEL)
