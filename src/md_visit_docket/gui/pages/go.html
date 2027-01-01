@@ -1,0 +1,6 @@
+<div id="go"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {% if not documents %}
+  <p id="go-note">{{ t("choose.no_files") }}</p>
+  {% endif %}
+  <button hx-post="/read" hx-include="#options" hx-target="#screen"{% if not documents %} disabled aria-describedby="go-note"{% endif %}>{{ t("choose.read") }}</button>
+</div>

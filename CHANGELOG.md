@@ -2,6 +2,18 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI takes files and reads them
+
+It cannot show or save the results yet: the command is still the way to get a docket.
+
+- Files are dropped or picked, put in order, and removed. A file that is too big, one too many or in another format is refused, with its name and the limit.
+- Up to 50 MB for each file, and 50 files, 300 MB and 500 pages for each run.
+- The page shows how far each document is. It can be closed, and the same browser can come back to it.
+- "Cancel" stops the reading and keeps the files. One run is read at a time, and another one waits.
+- In the command too: a folder with a file name such as "²3.pdf" no longer ends in an error.
+- 566 tests, all on invented files. Not tried yet: another device, Safari, Firefox, a tablet or a real model.
+- Spec v0.16 describes this, in section 30.
+
 ## The web GUI's shell
 
 A new command, `md-visit-docket-gui`. It cannot read documents yet: it starts, answers on this Mac and the local network, and shows one almost empty page. Nothing changes in `md-visit-docket`.

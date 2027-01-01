@@ -136,6 +136,18 @@ def read_pdf(path: Path) -> PdfDoc:
     )
 
 
+def count_pages(path: Path) -> int:
+    """How many pages a PDF has, without reading their text. 0 when it cannot be
+    opened: why is said when it is read. It does not use pypdfium2."""
+    try:
+        reader = PdfReader(io.BytesIO(path.read_bytes()))
+        if reader.is_encrypted and not reader.decrypt(""):
+            return 0
+        return len(reader.pages)
+    except Exception:
+        return 0
+
+
 def read_all(paths: list[Path], names: list[str] | None = None,
              opening=lambda number: contextlib.nullcontext()) -> list[PdfDoc]:
     """Read every input. A file that cannot be read is kept with its problem, so

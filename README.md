@@ -72,8 +72,9 @@ subfolders and the `~$` files that some programs leave beside an open document. 
 
 ## Web GUI (being built)
 
-A version for the browser is being built in parts. Today it starts and shows one
-almost empty page; it cannot read documents yet.
+A version for the browser is being built in parts. Today it takes PDFs, lets the user
+put them in order, and reads them, showing how far it is. It cannot show or save the
+results yet, so the command is still the way to get a docket.
 
 ```
 .venv/bin/md-visit-docket-gui
@@ -81,7 +82,11 @@ almost empty page; it cannot read documents yet.
 
 It prints the address to open on this Mac, and the one for other devices at home.
 Ctrl+C stops it and deletes everything it holds. `--port` changes the port, which is
-8765 otherwise.
+8765 otherwise. `--endpoint`, `--model` and the two variables above work as in the
+command.
+
+Each file can have up to 50 MB, and each run up to 50 files, 300 MB and 500 pages. One
+run is read at a time. The window can be closed while it is read.
 
 - There is no login and no encryption. Anyone on the same network can open it while it
   runs, so on a public network anyone there can. One browser cannot open what

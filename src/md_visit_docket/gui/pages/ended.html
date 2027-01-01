@@ -1,0 +1,9 @@
+{% with current = "review" %}{% include "steps.html" %}{% endwith %}
+{% if state.problem %}
+<p role="alert">{{ t("problem." + state.problem) }} {{ t("problem.no_docket") }}</p>
+{% else %}
+<p>{{ t("ended.not_built") }}</p>
+{% endif %}
+{% include "documents.html" %}
+<button hx-post="/read" hx-target="#screen">{{ t("ended.again") }}</button>
+{% include "bar.html" %}

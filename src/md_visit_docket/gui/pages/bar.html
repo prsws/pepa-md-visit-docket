@@ -1,0 +1,7 @@
+<div id="bar"{% if oob %} hx-swap-oob="true"{% endif %}>
+{% if run %}
+  <div id="time" role="status" hx-get="/time" hx-trigger="every 10s" hx-swap="innerMorph"></div>
+  <p id="finish-note">{{ t("finish.note") }}</p>
+  <button class="secondary" aria-describedby="finish-note" hx-post="/finish" hx-target="#screen">{{ t("finish") }}</button>
+{% endif %}
+</div>

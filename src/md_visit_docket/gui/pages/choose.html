@@ -1,23 +1,18 @@
-{% extends "base.html" %}
-{% block steps %}
-<nav aria-label="{{ t("steps.label") }}">
-  <ol class="steps">
-    {% for step in ("choose", "working", "review", "save") %}
-    <li{% if step == "choose" %} aria-current="step"{% endif %}>{{ t("steps." + step) }}</li>
-    {% endfor %}
-  </ol>
-</nav>
-{% endblock %}
-{% block content %}
-{% if lost %}
-<p role="status">{{ t("no_run") }}</p>
-{% endif %}
-<h2>{{ t("steps.choose") }}</h2>
-<p>{{ t("choose.not_built") }}</p>
-{% if run %}
-<div id="time" role="status" hx-get="/time" hx-trigger="every 10s" hx-swap="innerMorph"></div>
-<p id="finish-note">{{ t("finish.note") }}</p>
-<button class="secondary" aria-describedby="finish-note" hx-post="/finish" hx-target="#problem">{{ t("finish") }}</button>
-<div id="problem"></div>
-{% endif %}
-{% endblock %}
+{% with current = "choose" %}{% include "steps.html" %}{% endwith %}
+<div id="drop">
+  <p>{{ t("choose.drop") }}</p>
+  <button id="pick">{{ t("choose.pick") }}</button>
+  <input id="picked" type="file" multiple accept="{{ accept }}" hidden>
+  <p>{{ t("choose.formats", formats=formats) }} {{ t("choose.limits", **limits) }}</p>
+</div>
+<div id="files">
+{% include "files.html" %}
+</div>
+<fieldset id="options">
+  <label for="visit-date">{{ t("choose.visit_date") }}</label>
+  <input id="visit-date" name="visit_date" type="date" value="{{ state.visit_date or "" }}">
+  <label><input name="findings" type="checkbox"{% if state.findings %} checked{% endif %}> {{ t("choose.findings") }}</label>
+</fieldset>
+<div id="model" role="status" hx-get="/model" hx-trigger="load">{{ t("model.asking") }}</div>
+{% include "go.html" %}
+{% include "bar.html" %}

@@ -25,8 +25,9 @@ from md_visit_docket.gui import app as gui
 from md_visit_docket.gui import runs as gui_runs
 from md_visit_docket.gui import server
 from md_visit_docket.gui.runs import (
-    BUSY, IDLE, MOST_RUNS, REVIEW, WARNING, AlreadyRunning, NoRun, NotDeleted, NotPrivate, Runs, TooManyRuns)
+    BUSY, IDLE, MOST_RUNS, READING, WARNING, AlreadyRunning, NoRun, NotDeleted, NotPrivate, Runs, TooManyRuns)
 from md_visit_docket.gui.words import Words
+from md_visit_docket.gui.worker import DISK_FULL, ERROR, PROBLEMS, Model, Worker
 
 GUI = Path(md_visit_docket.__file__).parent / "gui"
 PORT = 8765
@@ -56,7 +57,7 @@ def runs(tmp_path, clock):
 def app(runs, monkeypatch):
     monkeypatch.setattr(gui, "is_own_address", lambda text: text in ("127.0.0.1", "192.168.1.20"))
     monkeypatch.setattr(gui, "local_name", lambda: "invented-mac")
-    return gui.create_app(runs, PORT)
+    return gui.create_app(runs, PORT, Worker(runs, Model("http://127.0.0.1:9/v1")))
 
 
 class Browser:
@@ -64,14 +65,14 @@ class Browser:
     def __init__(self, app, address="192.168.1.31", host=HOST):
         self.client, self.address, self.host = app.test_client(), address, host
 
-    def ask(self, method, path, host=None, origin="own", address=None, **headers):
+    def ask(self, method, path, host=None, origin="own", address=None, data=None, **headers):
         host = self.host if host is None else host
         headers = {"Host": host, **{k.replace("_", "-"): v for k, v in headers.items()}}
         if origin == "own" and method == "POST":
             headers["Origin"] = f"http://{host}"
         elif origin not in ("own", None):
             headers["Origin"] = origin
-        return self.client.open(path, method=method, headers=headers,
+        return self.client.open(path, method=method, headers=headers, data=data,
                                 environ_overrides={"REMOTE_ADDR": address or self.address})
 
     def get(self, path, **options):
@@ -123,7 +124,7 @@ def test_any_other_host_is_refused(browser, host):
 
 
 def test_on_port_80_browsers_leave_the_port_out(runs):
-    browser = Browser(gui.create_app(runs, 80), host="localhost")
+    browser = Browser(gui.create_app(runs, 80, Worker(runs, Model("http://127.0.0.1:9/v1"))), host="localhost")
     assert browser.get("/").status_code == 200 and browser.post("/finish").status_code == 404
     assert refused(browser.get("/", host="localhost:8765"))
 
@@ -332,11 +333,14 @@ def test_the_warning_and_keep_it(browser, runs, clock):
 def test_a_long_reading_is_not_cut_off(browser, runs, clock, stage):
     key, run = runs.create()
     browser.has(key)
-    run.go_to(stage, clock())
+    with run.database() as db:
+        db.execute("update run set stage = ?", (stage,))
     clock.now += 5 * IDLE
     runs.delete_old()
     assert browser.get("/time").text.strip() == "" and runs.open(key)
-    run.go_to(REVIEW, clock())  # the two hours start when it ends
+    with run.database() as db:
+        db.execute("update run set stage = ?", (READING,))
+    run.end(clock(), None)  # the two hours start when it ends
     clock.now += IDLE - 1
     assert runs.open(key)
     clock.now += 1
@@ -556,6 +560,15 @@ def test_no_page_has_words_of_its_own():
                 seen.extend(v for k, v in attrs if k in ("title", "alt", "placeholder", "value", "label", "aria-label"))
         Look().feed(text)
         assert not re.search(r"[^\W\d_]", "".join(filter(None, seen))), path.name
+
+
+def test_every_problem_and_refusal_has_its_words():
+    for kind in (*PROBLEMS.values(), DISK_FULL, ERROR):
+        assert f"problem.{kind}" in WORDS
+    for kind in (*PROBLEMS.values(), "ready"):
+        assert f"model.{kind}" in WORDS or kind == "none_opened"
+    asked = {key for path in GUI.glob("*.py") for key in re.findall(r'"(refused\.[a-z_]+)"', path.read_text())}
+    assert asked == {key for key in WORDS if key.startswith("refused.")}
 
 
 def test_every_word_asked_for_is_in_the_file():

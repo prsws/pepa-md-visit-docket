@@ -16,3 +16,24 @@ class Words:
         if isinstance(words, dict):
             words = words["one" if values["count"] == 1 else "other"]
         return words.format(**values)
+
+    def status(self, status: dict) -> str:
+        """The words for a document's status, from its code and what varies."""
+        code, details = status["code"], dict(status["details"])
+        if isinstance(details.get("reason"), dict):
+            reason = details["reason"]
+            details["reason"] = self(f"reason.{reason['code']}", **reason["details"])
+        words = [self(f"status.{code}", **details)]
+        if details.get("items"):
+            words.append(self("transcribed.not_read", count=details["items"]))
+        if details.get("notes"):
+            words.append(self("transcribed.notes", count=details["notes"]))
+        if code == "transcribed" and details.get("document"):
+            words.append(self("transcribed.same_results", **details))
+        return "; ".join(words)
+
+    def size(self, count: int) -> str:
+        """Of a file, in the units that the Mac shows."""
+        if count < 1_000_000:
+            return self("size.kb", number=max(1, round(count / 1000)))
+        return self("size.mb", number=f"{count / 1_000_000:.1f}")

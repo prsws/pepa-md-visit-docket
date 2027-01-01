@@ -1,0 +1,17 @@
+{% with current = "working" %}{% include "steps.html" %}{% endwith %}
+<div hx-get="/screen" hx-trigger="every 2s" hx-target="#screen" hx-swap="innerMorph"></div>
+<p role="status">
+  {% if state.stage == "stopping" %}
+  {{ t("working.stopping_finish" if state.finishing else "working.stopping") }}
+  {% elif state.stage == "waiting" and another %}
+  {{ t("working.another") }}
+  {% else %}
+  {{ t("working.done", done=documents|selectattr("stage", "equalto", "done")|list|length, all=documents|length) }}
+  {% endif %}
+</p>
+{% include "documents.html" %}
+<p>{{ t("working.close") }}</p>
+{% if state.stage != "stopping" %}
+<button hx-post="/cancel" hx-target="#screen">{{ t("working.cancel") }}</button>
+{% endif %}
+{% include "bar.html" %}
