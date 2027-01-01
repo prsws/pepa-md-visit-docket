@@ -31,6 +31,8 @@ document.addEventListener("htmx:after:swap", function (event) {
   const part = now.disabled && now.closest("section[aria-labelledby]");
   if (part) { // "Next" at the last item: to the heading of its part of the page
     document.getElementById(part.getAttribute("aria-labelledby")).focus();
+  } else if (now === document.body && button.isConnected && !button.disabled) {
+    button.focus({ preventScroll: true }); // Safari does not do it on a click, and the page would jump
   } else if (now === document.body) {
     const place = document.querySelector("#screen [data-return]") || document.querySelector("#screen h2");
     if (place) place.focus();

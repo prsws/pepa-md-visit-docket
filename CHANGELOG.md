@@ -2,6 +2,16 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI, tried in browsers and on a tablet
+
+- In Safari's engine, each click in Compare moved the page up. It now stays where it was.
+- Review was wider than the screen of a tablet. It no longer is.
+- The borders of the fields are easier to see, and the checkbox is bigger.
+- The GUI prints each address that the Mac has at home, by cable and by Wi-Fi, because a tablet may reach only one of them.
+- A test that failed now and then by chance was corrected.
+- 716 tests, all on invented files. Tried by hand on a tablet with Chrome. Not tried yet: a second computer, the Safari application, Firefox, VoiceOver or a real document.
+- Spec v0.20 describes this, in section 34.
+
 ## The docket says when form boxes or added notes were not read
 
 - A PDF can have boxes to type in, choose from or tick, and notes that a person wrote on top with a viewer. Neither is read. The docket now says so, in the command and in the web GUI: in the Status column, above the results, and under Rejected with the page and how many.
