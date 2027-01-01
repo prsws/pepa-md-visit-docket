@@ -5,7 +5,8 @@ import datetime
 import pytest
 
 from caparra_pages import HEAD, KEYS, PAGES, caparra_page, line
-from conftest import FakeModel, invisible_text, local_resolver, picture, scanned_page, text_page
+from aiic_pages import KNEE, aiic_page
+from conftest import FakeModel, invisible_text, lab_page, local_resolver, picture, scanned_page, text_page
 from md_visit_docket import cli, templates
 from md_visit_docket.classify import _from_report
 from md_visit_docket.pdftext import read_pdf
@@ -20,6 +21,9 @@ BAD = "GLUCOSE.................MG/DL........      104  [ * ]        70       99"
 GUIDES = ["DIABETIC..................%............... >6.4%",
           "PREDIABETES...............%...............5.7 - 6.4)",
           "NORMAL VALUE..............%............... <5.7"]
+KIDNEY_GUIDE = ["ALBUMINURIA CATEGORIES IN CKD, ALBUMININ/CREATININE RATIO (ACR)", "STAGE     ACR",
+                "A1 (NORMAL OR MILD)     < 99 NORMAL", "A2 (MODERATE)   99 - 999 MICROALBUMINURIA",
+                "A3 (SEVERE)     > 999 MACROALBUMINURIA"]
 GOOD = "HEMOGLOBIN..............G/DL.........    14.10  [ * ]     12.00    18.00"
 TWO_DOTS = "ESTIMATED AVERAGE GLUCOSE..eAg...mg/dL..  101.50  [  *]     70.00   126.00"
 
@@ -57,7 +61,7 @@ def test_lab_and_order_date(report):
     got = lab.read(report([GOOD]))
     assert (got.lab, got.date, got.date_printed, got.date_label) == (
         "Laboratorio Clinico Plaza Caparra, Inc", "2031-03-05", "MAR 5,2031", "Ordered On")
-    assert got.template == "lab-plaza-caparra-v1" and got.flagged == []
+    assert got.template == "lab-plaza-caparra-v2" and got.flagged == []
 
 
 def test_the_three_known_faults(report):
@@ -175,7 +179,75 @@ def test_a_page_without_the_frame_is_flagged_not_read(make_pdf):
     loose = [line(*r) for r in PAGES["dotted"][0]]
     got = lab.read(make_pdf("mixed.pdf", caparra_page([GOOD]), text_page(loose), scanned_page()))
     assert len(got.rows) == 1
-    assert [f["page"] for f in got.flagged] == ["2"] * 10 + ["3"]
+    assert [f["page"] for f in got.flagged] == ["2"] * 11 + ["3"]
+    assert "not in the layout" in got.flagged[0]["reason"]
+
+
+@pytest.mark.parametrize("drawer", [lab_page(), aiic_page(KNEE), text_page(["An invented page that says something."])])
+def test_a_page_of_something_else_is_never_lost_in_silence(make_pdf, drawer):
+    for pages, number in (((caparra_page([GOOD]), drawer), "2"), ((drawer, caparra_page([GOOD])), "1")):
+        got = lab.read(make_pdf("mixed.pdf", *pages))
+        assert len(got.rows) == 1
+        assert [f["page"] for f in got.flagged if "not in the layout" in f["reason"]] == [number]
+
+
+# ---------------------------------------------------------------- what else the lab printed
+
+def test_a_comment_is_kept_with_its_place(report):
+    got = lab.read(report(["FASTING SAMPLE", GOOD, "SPECIMEN HEMOLYZED", BAD, "REPEATED TWICE", "....", "_____"]))
+    assert [(n["page"], n["where"], n["text"]) for n in got.notes] == [
+        ("1", "before the first test", "FASTING SAMPLE"), ("1", "after HEMOGLOBIN", "SPECIMEN HEMOLYZED"),
+        ("1", "after a line that was not read", "REPEATED TWICE")]
+
+
+def test_familiar_lines_are_not_notes(report):
+    got = lab.read(report(["HEMATOLOGY BY MINDRAY 0000", GOOD, "CHEMISTRY BY DIMENSION EXL-000", "WESTERGREN METHOD",
+                           "BY INVENTED INHIBITION IMMUNOASSAY METHOD", "URINE ANALYSIS", *GUIDES, *KIDNEY_GUIDE]))
+    assert got.notes == [] and got.flagged == [] and len(got.rows) == 1
+
+
+@pytest.mark.parametrize("comment", [
+    "CHEMISTRY BY DIMENSION EXL 000 NOT VALID", "HEMATOLOGY: CLOTTED SAMPLE", "BY PHONE TO THE DOCTOR",
+    "DIFFERENTIAL NOT DONE", "STAGE ACR NOT CALCULATED", "A2 (MODERATE)", "MICROALBUMINURIA: REPEAT IN 3 MONTHS"])
+def test_a_comment_that_begins_like_a_familiar_line_is_a_note(report, comment):
+    assert [n["text"] for n in lab.read(report([GOOD, comment])).notes] == [comment]
+
+
+def test_a_comment_below_the_results(report):
+    got = lab.read(report([GOOD, "TEST PERFORMED BY: X", "INVENTED REMARK", "ORIGINAL"]))
+    assert [(n["where"], n["text"]) for n in got.notes] == [("below the results", "INVENTED REMARK")]
+
+
+def test_the_state_of_the_report_is_shown_and_nothing_else_from_the_top(report):
+    got = lab.read(report([GOOD], change={"INVENTED LAB REPORT": "CORRECTED REPORT"}))
+    assert got.notes == [dict(page="1", where="at the top of the page", text="CORRECTED")]
+
+
+# ---------------------------------------------------------------- the patient and repeated pages
+
+def test_the_patient_is_read(report):
+    assert lab.read(report([GOOD])).patient == "DOE, INVENTED A."
+    assert lab.read(report([GOOD], change={"DOE, INVENTED A.": "0000"})).patient == ""
+
+
+def test_stops_on_two_patients(make_pdf):
+    other = caparra_page([BAD], {"DOE, INVENTED A.": "ROE, ANOTHER B."})
+    with pytest.raises(NotReadable, match="more than one patient") as stop:
+        lab.read(make_pdf("two.pdf", caparra_page([GOOD]), other))
+    assert "ROE" not in str(stop.value)
+
+
+def test_a_page_with_no_name_among_others_is_flagged(make_pdf):
+    got = lab.read(make_pdf("x.pdf", caparra_page([GOOD]), caparra_page([TWO_DOTS], {"DOE, INVENTED A.": "0000"})))
+    assert len(got.rows) == 2 and [f["page"] for f in got.flagged] == ["2"]
+
+
+def test_a_page_that_is_there_twice_is_read_once(make_pdf):
+    same, later = caparra_page([GOOD]), caparra_page([GOOD], {"8:15AM": "9:30AM"})
+    got = lab.read(make_pdf("x.pdf", same, same, later, caparra_page([GOOD, TWO_DOTS])))
+    assert [r["page"] for r in got.rows] == ["1", "4", "4"]
+    assert [(f["page"], f["reason"]) for f in got.flagged] == [
+        ("2", "the same page as page 1"), ("3", "the same results as page 1")]
 
 
 @pytest.mark.parametrize("line, value", [
@@ -194,7 +266,7 @@ def test_numbers_the_asterisk_check_must_accept(report, line, value):
 
 def test_the_screen_shows_no_names_or_results(report, capsys):
     assert try_templates([str(report([GOOD, BAD]))]) == 0
-    assert capsys.readouterr().out == ("lab-plaza-caparra-v1: tests read: 1   lines not read: 1\n"
+    assert capsys.readouterr().out == ("lab-plaza-caparra-v2: tests read: 1   lines not read: 1\n"
                                        "  page 1: asterisk disagrees with the range\n")
 
 
@@ -255,15 +327,15 @@ def test_a_recognized_report_needs_no_model(make_pdf, tmp_path):
     before = path.read_bytes()
     code, text, fake = docket(tmp_path, path)
     assert code == 0 and fake.requests == [] and path.read_bytes() == before
-    assert ("| 1 | labs.pdf | (not read) | MAR 5,2031 (Ordered On) "
+    assert ("| 1 | labs.pdf | DOE, INVENTED A. | MAR 5,2031 (Ordered On) "
             "| Laboratorio Clinico Plaza Caparra, Inc | 2 | Transcribed |") in text
-    assert "Read by the lab template lab-plaza-caparra-v1, without a model." in text
+    assert "Read by the lab template lab-plaza-caparra-v2, without a model." in text
     assert "| HEMOGLOBIN | 14.10 | G/DL | 12.00 - 18.00 | (none printed) | 1 |" in text
     assert "| HEMOGLOBIN | 14.10 | G/DL | 12.00 - 18.00 | (none printed) | 2 |" in text
     assert "| COLOR | AMBER | (not printed) | (not printed) | (none printed) | 1 |" in text
     assert text.index("| HIGH DENSITY LIPOPRO CHO | 38 | MG/DL | 40 - 60 |") < text.index("## Rejected")
     assert "Not complete" not in text and "## Rejected\nNone." in text
-    assert "Model: (not called) · Prompts: (none) · Templates: lab-plaza-caparra-v1 · Generated" in text
+    assert "Model: (not called) · Prompts: (none) · Templates: lab-plaza-caparra-v2 · Generated" in text
 
 
 def test_lines_not_read_are_announced_beside_the_results(make_pdf, tmp_path):
@@ -276,6 +348,19 @@ def test_lines_not_read_are_announced_beside_the_results(make_pdf, tmp_path):
     assert "104" not in results
     assert "not read: asterisk disagrees with the range |" in rejected and "GLUCOSE" in rejected
     assert "| labs.pdf | 2 | Page | not read: no text on this page: it may be a scan |" in rejected
+
+
+def test_what_the_lab_also_printed_is_shown_before_the_results(make_pdf, tmp_path):
+    _, text, _ = docket(tmp_path, make_pdf("labs.pdf", caparra_page([GOOD, "SPECIMEN *HEMOLYZED*", "REPEAT"])))
+    assert "| Transcribed; 2 notes by the lab |" in text and "Not complete" not in text
+    assert ("**Also printed by the lab, word for word:**\n\n- Page 1, after HEMOGLOBIN: SPECIMEN \\*HEMOLYZED\\*\n"
+            "- Page 1, after HEMOGLOBIN: REPEAT\n\n| Test") in text
+
+
+def test_an_x_ray_in_the_same_file_is_announced(make_pdf, tmp_path):
+    _, text, _ = docket(tmp_path, make_pdf("both.pdf", caparra_page([GOOD]), aiic_page(KNEE)))
+    assert "| Transcribed; 1 item not read, see page 2 |" in text
+    assert "| both.pdf | 2 | Page | not read: this page is not in the layout of this lab's results |" in text
 
 
 def test_nothing_read_does_not_say_nothing_found(make_pdf, tmp_path):
@@ -299,7 +384,7 @@ def test_only_the_other_document_goes_to_the_model(make_pdf, tmp_path):
     assert all("HEMOGLOBIN" not in b["messages"][1]["content"] for b in fake.chat_bodies)
     assert text.index("## Results \u2014 1.pdf") < text.index("## Results \u2014 2.pdf")
     assert text.count("without a model") == 1
-    assert "Model: fake-model-1" in text and "Templates: lab-plaza-caparra-v1" in text
+    assert "Model: fake-model-1" in text and "Templates: lab-plaza-caparra-v2" in text
 
 
 def test_the_model_is_still_required_for_other_documents(make_pdf, tmp_path, capsys):

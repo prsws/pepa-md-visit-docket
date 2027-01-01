@@ -2,6 +2,19 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## Nothing missing, repeated or mixed up in silence
+
+Found by running the real files mixed together, merged and damaged. No wrong value was shown, but some things were left out or repeated without a word.
+
+- A page that is not in the lab's layout, such as an X-ray reading in the same PDF, is announced and listed under Rejected. Before, the status was just "Transcribed".
+- A page with no text in a document read by the model is announced too. So is a page whose answer could not be used; before, it was only listed under Rejected.
+- What a lab prints among or below its results and is not a test, such as a comment about the sample, is shown above them word for word. Section headings, analyzers, methods and the lab's general guides (diabetes ranges, kidney stages) are left out. From the top of the page only words such as "PRELIMINARY" and "CORRECTED" are shown.
+- The lab template reads the patient's name, and refuses a file with two patients. Its id is now `lab-plaza-caparra-v2`; how tests are read has not changed.
+- More than one patient name among the documents is announced at the top of the docket and on the screen, where no name is shown.
+- The same file given twice is copied once, and not sent to the model again. The same results in two different files are kept, and the second says so. A page that is there twice is read once.
+- Spec v0.8 records this (section 22), and what the same tests showed about the model route (section 18).
+- 281 tests, all on invented pages. On the 11 real reports checked by hand, outside this repo: 133 readings exact, the same 2 lines flagged, the patient read on all 11, no false warning. Merged and repeated copies of them were announced.
+
 ## Imaging readings — the AIIC template
 
 - New template `img_aiic.py` for the readings of Advanced Imaging & Interventional Center. It reads the impression, findings, reason for the exam and comparison word for word, and the exam, date, patient, physician and signature as printed. No model is used.

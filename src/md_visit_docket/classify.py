@@ -38,6 +38,8 @@ class Processed:
     template: str = ""  # id of the lab template that read it
     notice: str = ""    # what the template could not read
     reading: Reading | None = None  # an imaging study
+    notes: list = field(default_factory=list)  # what else the lab printed
+    repeats: str = ""   # the document with the same results
 
 
 def _row(doc, **fields) -> DocumentRow:
@@ -95,10 +97,15 @@ def _from_report(doc, report) -> Processed:
         rejected.append(RejectedItem(doc.name, f["page"], what,
                                      f"not read: {f['reason']}"))
     notice = _notice(rejected)
-    row = _row(doc, status=STATUS_TRANSCRIBED + (f"; {notice}" if notice else ""),
-               patient=NOT_READ, source=report.lab,
+    page = "".join(normalize("\n".join(doc.pages)).split())
+    patient = report.patient if "".join(normalize(report.patient).split()) in page else ""
+    status = STATUS_TRANSCRIBED + (f"; {notice}" if notice else "")
+    if report.notes:
+        status += f"; {len(report.notes)} note{'s' * (len(report.notes) > 1)} by the lab"
+    row = _row(doc, status=status, patient=patient or NOT_READ, source=report.lab,
                service_date=f"{report.date_printed} ({report.date_label})")
-    return Processed(row, rejected, rows, "lab_result", report.template, notice)
+    return Processed(row, rejected, rows, "lab_result", report.template, notice,
+                     notes=report.notes)
 
 
 def process_without_model(doc) -> Processed | None:
@@ -144,5 +151,9 @@ def process_with_model(doc, client) -> Processed:
                                          "not found on page 1"))
     result = extractor_for(reply.doc_type).extract(doc, client)
     row.status = result.status
+    notice = ""
+    if result.status == STATUS_TRANSCRIBED:  # pages not read are announced, as a template does
+        notice = _notice([item for item in result.rejected if item.what == "Page"])
+        row.status += f"; {notice}" if notice else ""
     return Processed(row, rejected + result.rejected, result.rows,
-                     reply.doc_type)
+                     reply.doc_type, notice=notice)

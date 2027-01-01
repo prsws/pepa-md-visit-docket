@@ -8,6 +8,7 @@ from pathlib import Path
 
 from md_visit_docket import __version__
 from md_visit_docket.classify import process_with_model, process_without_model
+from md_visit_docket.compare import different_patients, mark_same_results, same_file
 from md_visit_docket.collect import InputError, collect_inputs
 from md_visit_docket.docket import (
     STATUS_TRANSCRIBED,
@@ -100,12 +101,16 @@ def run(args, now, http, resolve, environ) -> int:
     if any(p.resolve() == output.resolve() for p in paths):
         raise UsageError(f"{output}: the docket cannot be one of the inputs")
     docs = read_all(paths)
-    processed = [process_without_model(doc) for doc in docs]
+    repeated = same_file(docs)
+    processed = [repeated.get(i) or process_without_model(doc)
+                 for i, doc in enumerate(docs)]
     client = None
     if None in processed:
         client = _model_client(args, http, resolve, environ)
         processed = [p or process_with_model(doc, client)
                      for p, doc in zip(processed, docs)]
+    mark_same_results(processed)
+    patients = different_patients(processed)
     rejected = [item for p in processed for item in p.rejected]
     called = client is not None and bool(client.prompt_ids)
     footer = Footer(
@@ -115,13 +120,16 @@ def run(args, now, http, resolve, environ) -> int:
         generated_at=now.strftime("%Y-%m-%d %H:%M"),
         templates=", ".join(dict.fromkeys(p.template for p in processed if p.template)),
     )
-    results = [Results(p.row.name, p.results, p.template, p.notice, p.reading)
+    results = [Results(p.row.name, p.results, p.template, p.notice, p.reading,
+                       p.notes, p.repeats)
                for p in processed if p.row.status.startswith(STATUS_TRANSCRIBED)]
     text = render([p.row for p in processed], footer, args.visit_date,
-                  rejected, results, args.findings)
+                  rejected, results, args.findings, patients)
     write_docket(output, text)
     print(f"Docket written: {output} ({len(docs)} documents, "
           f"{len(rejected)} rejected)")
+    if patients:
+        print("Check: more than one patient name in these documents")
     scans = [doc for doc in docs if doc.is_scan]
     for doc in scans:  # one per line, for a later step that decodes scans
         print(f"Scan: {doc.path.absolute()}")

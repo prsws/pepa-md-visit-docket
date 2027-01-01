@@ -78,7 +78,7 @@ There are two so far:
 
 | Template | For | What it copies |
 |---|---|---|
-| `lab_plaza_caparra.py` | Laboratorio Clínico Plaza Caparra | Test results. The patient is "(not read)"; the date is shown with the words printed beside it, for example "(Ordered On)". |
+| `lab_plaza_caparra.py` | Laboratorio Clínico Plaza Caparra | Test results, with the patient and the date. The date is shown with the words printed beside it, for example "(Ordered On)". What else the lab printed among the results, such as a comment about the sample, is shown above them word for word. |
 | `img_aiic.py` | Advanced Imaging & Interventional Center (AIIC) | The impression, reason for the exam and comparison, word for word, and the findings with `--findings`; the exam, date, patient, physician and who signed. |
 
 By default the docket does not reprint the findings of an imaging reading: it says
@@ -93,12 +93,32 @@ readings, and stops on a longer one.
 Labs and clinics differ, so each person needs templates for their own. How to make
 one is not written yet.
 
+Section headings, the analyzer or method, and the lab's general guides to diabetes
+ranges and kidney stages are not shown. Above the results, where the address is printed, only words such as
+"PRELIMINARY" or "CORRECTED" are looked for.
+
 To try the templates on one document without writing a docket (the screen shows
 only counts, pages and reasons, never results):
 
 ```
 .venv/bin/python -m md_visit_docket.templates REPORT.pdf
 ```
+
+## What to look at first
+
+The docket says so when something may be missing, repeated or mixed up:
+
+- **Not complete:** pages or lines that were not read, for example an X-ray reading
+  in the same PDF as a lab report. Each is listed under **Rejected**.
+- **Also printed by the lab:** comments and the like, and how many in the Status
+  column.
+- **Not repeated:** the same file given twice is copied once. The same results in two
+  different files are kept in both, and the second says so. A page that is in a lab
+  report twice is read once.
+- **More than one patient name:** shown at the top, with the documents of each name.
+  Names are compared, not birth dates, so two people with the same name are not
+  noticed, and one person written in very different ways can be announced. A lab
+  report with two patients inside is not transcribed.
 
 ## Scans
 
@@ -116,8 +136,7 @@ scanner's guess, so a file with even one such page is also treated as a scan and
 none of it is read.
 
 A file that has real text on some pages and only a picture on others is not listed
-as a scan. A template announces the pages it could not read; the model route
-does not.
+as a scan. The pages that could not be read are announced instead.
 
 ## Exit codes
 

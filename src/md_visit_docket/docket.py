@@ -2,7 +2,7 @@
 import os
 import re
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from md_visit_docket.templates.common import ROLES, Reading
@@ -54,6 +54,8 @@ class Results:
     template: str = ""  # id of the template that read it; empty for the model
     notice: str = ""    # what was not read, shown beside the results
     reading: Reading | None = None  # an imaging study, in place of rows
+    notes: list = field(default_factory=list)  # page, where, text: also printed by the lab
+    repeats: str = ""   # the document with the same results, if there is one
 
 
 def cell(text) -> str:
@@ -75,6 +77,11 @@ def _results_section(result: Results) -> list[str]:
         lines += [f"Read by the lab template {result.template}, without a model.", ""]
     if result.notice:
         lines += [f"**Not complete: {result.notice}.** See Rejected, below.", ""]
+    lines += _repeats(result)
+    if result.notes:
+        lines += ["**Also printed by the lab, word for word:**", ""]
+        lines += [f"- Page {n['page']}, {_escaped(n['where'])}: {_escaped(n['text'])}"
+                  for n in result.notes] + [""]
     rows = result.rows
     if not rows:
         return lines + ["No test results could be read." if result.notice
@@ -91,12 +98,23 @@ def _results_section(result: Results) -> list[str]:
     return lines
 
 
+def _repeats(result: Results) -> list[str]:
+    if not result.repeats:
+        return []
+    return [f"**The same results as {cell(result.repeats)}.**", ""]
+
+
+def _escaped(text) -> str:
+    """Printed text with the characters Markdown would act on made plain."""
+    text = re.sub(r"([\\`*_\[\]])", r"\\\1", text)
+    return re.sub(r"<(?=[A-Za-z/!?])", r"\\<", text)
+
+
 def _quoted(paragraphs) -> list[str]:
     """Paragraphs as a Markdown quote that shows exactly the printed text."""
     lines, expected = [], None
     for text in paragraphs:
-        text = re.sub(r"([\\`*_\[\]])", r"\\\1", text)
-        text = re.sub(r"<(?=[A-Za-z/!?])", r"\\<", text)
+        text = _escaped(text)
         text = re.sub(r"^([#>+-])(?=\s|$|#)", r"\\\1", text)
         number = re.match(r"(\d+)([.)])(?=\s|$)", text)
         if number:  # Markdown counts by itself: let it only when it gets the same number
@@ -118,6 +136,7 @@ def _reading_section(result: Results, findings: bool) -> list[str]:
              f"Read by the template {result.template}, without a model.", ""]
     if result.notice:
         lines += [f"**Not complete: {result.notice}.** See Rejected, below.", ""]
+    lines += _repeats(result)
     lines += [f"- Exam: {cell(reading.exam)}", f"- Date: {cell(reading.date_printed)}",
               f"- Physician: {cell(reading.physician)}",
               f"- Signed by: {cell(_or(reading.signed_by, NOT_PRINTED))}"]
@@ -138,12 +157,24 @@ def _reading_section(result: Results, findings: bool) -> list[str]:
     return lines
 
 
+def _patients_warning(patients) -> list[str]:
+    if not patients:
+        return []
+    return ["**More than one patient name is printed in these documents.** "
+            "Check that they all belong to the same person:", "",
+            *(f"- {_escaped(name)}: document{'s' * (len(numbers) > 1)} "
+              f"{', '.join(map(str, numbers))}" for name, numbers in patients), ""]
+
+
 def render(documents: list[DocumentRow], footer: Footer,
            visit_date: str | None = None,
            rejected: list[RejectedItem] = (),
-           results: list[Results] = (), findings: bool = False) -> str:
+           results: list[Results] = (), findings: bool = False,
+           patients: list[tuple[str, list[int]]] = ()) -> str:
     """results: one Results for each transcribed document, in document order.
-    findings: reprint the findings of imaging readings, not only the impression."""
+    findings: reprint the findings of imaging readings, not only the impression.
+    patients: the names printed, each with its documents, when they do not
+    look like one person's."""
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -151,6 +182,7 @@ def render(documents: list[DocumentRow], footer: Footer,
         "> Machine-transcribed from the documents listed below. Not interpreted.",
         "> Check every value against the original before relying on it.",
         "",
+        *_patients_warning(patients),
         "## Documents",
         "| # | File | Patient (as printed) | Service date (as printed) "
         "| Source (as printed) | Pages | Status |",
