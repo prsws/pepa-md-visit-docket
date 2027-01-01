@@ -75,9 +75,9 @@ subfolders and the `~$` files that some programs leave beside an open document. 
 A version for the browser is being built in parts. Today it takes PDFs, reads them, shows
 what needs attention and the results, and saves the same docket as the command. "Compare"
 shows each value beside the page it was copied from, and the user can mark whether it
-matches. The marks stay on the screen and never enter the docket. It was tried on a Mac and
-on a tablet with Chrome. It still has to be tried on a second computer, in Firefox and with
-a screen reader.
+matches. The marks stay on the screen and never enter the docket. It was tried on a Mac, on
+a tablet with Chrome and on a Windows 11 computer with Edge. It still has to be tried in
+Firefox, with a screen reader and with two devices at once.
 
 ```
 .venv/bin/md-visit-docket-gui
