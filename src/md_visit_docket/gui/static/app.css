@@ -1,0 +1,4 @@
+/* Only what Pico does not do. No color here says anything about a result. */
+nav .steps { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; padding: 0; margin: 0; }
+nav .steps li { padding: 0; list-style: none; }
+nav .steps li[aria-current] { font-weight: bold; text-decoration: underline; text-underline-offset: 0.3em; }

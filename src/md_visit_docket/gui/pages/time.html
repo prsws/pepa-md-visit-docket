@@ -1,0 +1,4 @@
+{% if ending %}
+<p>{{ t("time.ending") }}</p>
+<button hx-post="/keep" hx-target="#time" hx-swap="innerMorph">{{ t("time.keep") }}</button>
+{% endif %}

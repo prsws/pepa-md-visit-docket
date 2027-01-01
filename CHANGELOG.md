@@ -2,6 +2,18 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## The web GUI's shell
+
+A new command, `md-visit-docket-gui`. It cannot read documents yet: it starts, answers on this Mac and the local network, and shows one almost empty page. Nothing changes in `md-visit-docket`.
+
+- It refuses requests from outside the local network, under a name that is not its own, or sent by another website.
+- Each run has a private folder and a random key that only the browser that started it holds.
+- Everything is deleted on "Finish", after two hours without use, and when the GUI stops or starts. Only one runs at a time.
+- All the words of the interface are in one file, `gui/words/en.json`.
+- Flask and waitress are an optional part of the install, `gui`. The command gains no dependencies. htmx and Pico are copied into the package, and nothing is loaded from the internet.
+- 501 tests, all on invented files. Not tried yet: another device, Safari, Firefox or a tablet.
+- Spec v0.15 describes this, in section 29.
+
 ## A code for each status and each reason
 
 Nothing changes for whoever uses the command: the docket's text is the same.

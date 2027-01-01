@@ -26,7 +26,7 @@ call it "Source".
   no model. Every other document goes to the model. See **Templates**.
 - The model runs on the user's own network. The tool refuses any endpoint whose
   address is not private or loopback, ignores any proxy set on the computer, and
-  makes no other network call.
+  makes no other network call. The web GUI also answers browsers on that network.
 - The PDFs are opened read-only and never changed.
 - The model transcribes blood and urine lab results only. Other documents (visit
   notes, referrals, and imaging with no template) are listed with "Not
@@ -41,6 +41,9 @@ Python 3.11 or newer.
 python3 -m venv .venv
 .venv/bin/pip install -e '.[dev]'
 ```
+
+For the web GUI without the tests, use `'.[gui]'` instead. The command alone needs
+neither: `.venv/bin/pip install -e .`
 
 ## Use
 
@@ -66,6 +69,27 @@ Then point it at the PDFs, or at a folder of them:
 Files are read in the order given. A folder is read in natural filename
 order (`2-labs.pdf` before `10-xray.pdf`), skipping hidden files,
 subfolders and the `~$` files that some programs leave beside an open document. An existing docket is never replaced without `--force`.
+
+## Web GUI (being built)
+
+A version for the browser is being built in parts. Today it starts and shows one
+almost empty page; it cannot read documents yet.
+
+```
+.venv/bin/md-visit-docket-gui
+```
+
+It prints the address to open on this Mac, and the one for other devices at home.
+Ctrl+C stops it and deletes everything it holds. `--port` changes the port, which is
+8765 otherwise.
+
+- There is no login and no encryption. Anyone on the same network can open it while it
+  runs, so on a public network anyone there can. One browser cannot open what
+  another one started.
+- The router must not forward a port to it.
+- It keeps its files in a private temporary folder, and deletes them on "Finish", after
+  two hours without use, and when it stops or starts. Deleting does not overwrite the
+  disk, so FileVault is recommended.
 
 ## Templates
 
