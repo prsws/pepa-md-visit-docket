@@ -6,6 +6,7 @@ from pathlib import Path
 
 NOT_PRINTED = "(not printed)"
 NONE_PRINTED = "(none printed)"
+NOT_READ = "(not read)"  # a template does not look for it; it may be printed
 
 STATUS_TRANSCRIBED = "Transcribed"
 STATUS_NO_TEXT_LAYER = "Not transcribed: no text layer (scanned)"
@@ -37,6 +38,16 @@ class Footer:
     model: str
     prompts: str
     generated_at: str  # local time, "YYYY-MM-DD HH:MM"
+    templates: str = ""  # ids of the lab templates used, if any
+
+
+@dataclass
+class Results:
+    """One transcribed document's section."""
+    name: str
+    rows: list
+    template: str = ""  # id of the template that read it; empty for the model
+    notice: str = ""    # what was not read, shown beside the results
 
 
 def cell(text) -> str:
@@ -52,10 +63,16 @@ def _or(value, empty: str) -> str:
     return value
 
 
-def _results_section(name: str, rows) -> list[str]:
-    lines = ["", f"## Results \u2014 {cell(name)}"]
+def _results_section(result: Results) -> list[str]:
+    lines = ["", f"## Results \u2014 {cell(result.name)}"]
+    if result.template:
+        lines += [f"Read by the lab template {result.template}, without a model.", ""]
+    if result.notice:
+        lines += [f"**Not complete: {result.notice}.** See Rejected, below.", ""]
+    rows = result.rows
     if not rows:
-        return lines + ["No test results found."]
+        return lines + ["No test results could be read." if result.notice
+                        else "No test results found."]
     lines += ["| Test (as printed) | Value | Unit | Reference range "
               "| Lab flag | Page |",
               "|---|---|---|---|---|---|"]
@@ -71,9 +88,8 @@ def _results_section(name: str, rows) -> list[str]:
 def render(documents: list[DocumentRow], footer: Footer,
            visit_date: str | None = None,
            rejected: list[RejectedItem] = (),
-           results: list = ()) -> str:
-    """results: (file name, rows) for each document with status
-    Transcribed, in document order."""
+           results: list[Results] = ()) -> str:
+    """results: one Results for each transcribed document, in document order."""
     title = f"# Visit docket — {visit_date}" if visit_date else "# Visit docket"
     lines = [
         title,
@@ -93,8 +109,8 @@ def render(documents: list[DocumentRow], footer: Footer,
             f"| {cell(doc.service_date)} | {cell(doc.source)} "
             f"| {doc.pages} | {cell(doc.status)} |"
         )
-    for name, rows in results:
-        lines += _results_section(name, rows)
+    for result in results:
+        lines += _results_section(result)
     lines += ["", "## Rejected"]
     if rejected:
         lines += ["| File | Page | What | Reason |", "|---|---|---|---|"]
@@ -108,6 +124,7 @@ def render(documents: list[DocumentRow], footer: Footer,
         "---",
         f"Tool v{footer.tool_version} · Model: {footer.model} "
         f"· Prompts: {footer.prompts} "
+        + (f"· Templates: {footer.templates} " if footer.templates else "") +
         f"· Generated {footer.generated_at} (local time)",
         "",
         "| File | SHA-256 |",

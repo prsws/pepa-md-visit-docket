@@ -1,17 +1,23 @@
-"""One document through the pipeline: text-layer check, classification,
-copied fields checked word for word, then its extractor (spec section 5)."""
+"""One document through the pipeline (spec section 5): text-layer check, then
+the lab templates, which need no model. Only a document no template recognizes
+goes to the model: classification, copied fields checked word for word, then
+its extractor."""
 from dataclasses import dataclass, field
 
 from md_visit_docket.docket import (
+    NOT_READ,
     STATUS_MODEL_OUTPUT_INVALID,
     STATUS_NO_TEXT_LAYER,
+    STATUS_TRANSCRIBED,
     DocumentRow,
     RejectedItem,
 )
 from md_visit_docket.endpoint import ModelOutputInvalid
 from md_visit_docket.extractors import extractor_for
+from md_visit_docket.extractors.lab import ResultRow
 from md_visit_docket.prompts import CLASSIFY_ID, CLASSIFY_PROMPT, classify_message
 from md_visit_docket.schemas import Classification
+from md_visit_docket.templates import NotReadable, read_with_template
 from md_visit_docket.verify import on_page
 
 # (field in the model's reply, field in the Documents row, label in Rejected)
@@ -28,14 +34,67 @@ class Processed:
     rejected: list = field(default_factory=list)
     results: list = field(default_factory=list)
     doc_type: str | None = None
+    template: str = ""  # id of the lab template that read it
+    notice: str = ""    # what the template could not read
+
+
+def _row(doc, **fields) -> DocumentRow:
+    return DocumentRow(name=doc.name, pages=doc.page_count,
+                       sha256=doc.sha256, **fields)
+
+
+def _range(low: str, high: str) -> str:
+    """Two printed columns in one cell. A dash joins them; nothing else is added."""
+    return f"{low} - {high}" if high else low
+
+
+def _from_report(doc, report) -> Processed:
+    """A template's report as the docket shows it. Each field must be on the
+    line the template says it came from, or the row goes to Rejected."""
+    rows, rejected = [], []
+    for r in report.rows:
+        fields = [r[f] for f in ("test_name", "value", "unit", "low", "high")]
+        if not all(on_page(f, r["printed_line"]) for f in fields if f) \
+                or not (r["test_name"] and r["value"]):
+            rejected.append(RejectedItem(
+                doc.name, r["page"], f'Row "{r["test_name"]}"',
+                "not on the printed line as the template gave it"))
+            continue
+        rows.append(ResultRow(int(r["page"]), r["test_name"], r["value"],
+                              r["unit"], _range(r["low"], r["high"]), None))
+    for f in report.flagged:
+        what = f'Line "{f["printed_line"]}"' if f["printed_line"] else "Page"
+        rejected.append(RejectedItem(doc.name, f["page"], what,
+                                     f"not read: {f['reason']}"))
+    notice = ""
+    if rejected:
+        pages = sorted({item.page for item in rejected}, key=int)
+        notice = (f"{len(rejected)} item{'s' * (len(rejected) > 1)} not read, "
+                  f"see page{'s' * (len(pages) > 1)} {', '.join(pages)}")
+    row = _row(doc, status=STATUS_TRANSCRIBED + (f"; {notice}" if notice else ""),
+               patient=NOT_READ, source=report.lab,
+               service_date=f"{report.date_printed} ({report.date_label})")
+    return Processed(row, rejected, rows, "lab_result", report.template, notice)
+
+
+def process_without_model(doc) -> Processed | None:
+    """A scan, or a report a lab template recognizes. None: the model is needed."""
+    if not doc.has_text_layer:
+        return Processed(_row(doc, status=STATUS_NO_TEXT_LAYER))
+    try:
+        report = read_with_template(doc.path)
+    except NotReadable as e:
+        return Processed(_row(doc, status=f"Not transcribed: {e}", patient=NOT_READ,
+                              service_date=NOT_READ, source=NOT_READ))
+    return _from_report(doc, report) if report else None
 
 
 def process(doc, client) -> Processed:
-    row = DocumentRow(name=doc.name, pages=doc.page_count, status="",
-                      sha256=doc.sha256)
-    if not doc.has_text_layer:
-        row.status = STATUS_NO_TEXT_LAYER
-        return Processed(row)
+    return process_without_model(doc) or process_with_model(doc, client)
+
+
+def process_with_model(doc, client) -> Processed:
+    row = _row(doc, status="")
     try:
         reply = client.ask(CLASSIFY_ID, CLASSIFY_PROMPT,
                            classify_message(doc.page_count, doc.pages[0]),
