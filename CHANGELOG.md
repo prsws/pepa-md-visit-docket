@@ -2,6 +2,15 @@
 
 Newest entry at the top. Append-only: add entries, never rewrite or remove one.
 
+## A guide to making a template
+
+- `docs/how-to-make-a-template.md` explains how to make a template for another lab or clinic, in eight steps, with the template of an invented lab as the example.
+- Nothing in the program changed, and the docket does not use the example.
+- Found while writing it, and not fixed yet: the docket does not notice when a lab template cuts a value short, changes the value and the range, loses a test or gives a wrong date. The guide says so, and asks for every reading to be compared with its page.
+- Also found: a lab that prints flags such as H or L cannot have a template yet, because there is no place for them.
+- 739 tests, all on invented files.
+- Spec v0.22 describes this, in section 35.
+
 ## The web GUI, tried on a Windows computer
 
 - The whole path, from the files to "Finish", worked on a Windows 11 computer with Edge, on the home network, with invented files. Edge gave no warning when the docket was saved.
