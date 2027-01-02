@@ -134,8 +134,10 @@ birth. The template never copies them. If one appears where it is not expected, 
 reading is not transcribed. The template has only been checked on one-page
 readings, and stops on a longer one.
 
-Labs and clinics differ, so each person needs templates for their own. How to make
-one is not written yet.
+Labs and clinics differ, so each person needs templates for their own.
+[How to make a template](docs/how-to-make-a-template.md) explains it step by step, with
+an example. It takes some Python, and a person to compare every reading with its page.
+A lab that prints flags such as H or L cannot have a template yet.
 
 Section headings, the analyzer or method, and the lab's general guides to diabetes
 ranges and kidney stages are not shown. Above the results, where the address is printed, only words such as
